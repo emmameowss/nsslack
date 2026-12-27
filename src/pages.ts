@@ -40,7 +40,7 @@ export function layout(o: LayoutOptions, content: Html): Html {
   </nav>
   <main class="container py-4 py-sm-5">${content}</main>
   <footer class="container py-4 text-center text-body-secondary small">
-    not made by nintendo or slack · <a class="link-secondary" href="${o.sourceUrl}">source code</a>
+    not made by nintendo or slack · <a class="text-reset" href="${o.sourceUrl}">source code</a>
   </footer>
 </body>
 </html>`;
@@ -143,7 +143,7 @@ export function accountPage(link: Link, now: number): Html {
         <h1 class="h4 mb-0 text-break">${link.nickname ?? 'your switch'}</h1>
         ${link.codeLast4 ? html`<p class="text-body-secondary small mb-0">friend code ending in ${link.codeLast4}</p>` : ''}
       </div>
-      <span class="badge ${paused ? 'text-bg-secondary' : 'text-bg-success'}">${paused ? 'paused' : 'connected'}</span>
+      <span class="badge ${paused ? 'badge-off' : 'badge-on'}">${paused ? 'paused' : 'connected'}</span>
     </div>
     <div class="border rounded bg-body-tertiary p-3 my-4">
       <h2 class="h6 text-body-secondary">slack status</h2>

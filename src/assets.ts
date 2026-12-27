@@ -6,7 +6,66 @@ import { raw } from 'hono/html';
 const require = createRequire(import.meta.url);
 const read = (path: string) => readFileSync(require.resolve(path), 'utf8');
 
-const appCss = `
+// Colours from chattm; a few are adjusted for contrast.
+const themeCss = `
+:root, [data-bs-theme=light] {
+  --bs-body-color: #1a1a1a; --bs-body-color-rgb: 26, 26, 26;
+  --bs-body-bg: #eeede9; --bs-body-bg-rgb: 238, 237, 233;
+  --bs-tertiary-bg: #f7f7f5; --bs-tertiary-bg-rgb: 247, 247, 245;
+  --bs-secondary-color: #5f5f5f; --bs-secondary-rgb: 95, 95, 95;
+  --bs-border-color: #d8d6d0; --bs-border-color-translucent: #d8d6d0;
+  --bs-primary-rgb: 173, 69, 98;
+  --bs-link-color-rgb: 173, 69, 98; --bs-link-hover-color-rgb: 150, 56, 81;
+  --bs-danger-rgb: 168, 70, 70; --bs-form-invalid-color: #a84646; --bs-form-invalid-border-color: #a84646;
+  --bs-info-text-emphasis: #ad4562; --bs-info-bg-subtle: #f3e3e6; --bs-info-border-subtle: #d8d6d0;
+  --pink: #ad4562; --pink-hover: #963851; --on-pink: #ffffff;
+  --danger: #a84646; --on-danger: #ffffff;
+}
+[data-bs-theme=dark] {
+  --bs-body-color: #e8e8e8; --bs-body-color-rgb: 232, 232, 232;
+  --bs-body-bg: #161616; --bs-body-bg-rgb: 22, 22, 22;
+  --bs-tertiary-bg: #0e0e0e; --bs-tertiary-bg-rgb: 14, 14, 14;
+  --bs-secondary-color: #a1a1a1; --bs-secondary-rgb: 161, 161, 161;
+  --bs-border-color: #242424; --bs-border-color-translucent: #242424;
+  --bs-primary-rgb: 245, 169, 184;
+  --bs-link-color-rgb: 245, 169, 184; --bs-link-hover-color-rgb: 248, 194, 205;
+  --bs-danger-rgb: 217, 122, 122; --bs-form-invalid-color: #d97a7a; --bs-form-invalid-border-color: #d97a7a;
+  --bs-info-text-emphasis: #f5a9b8; --bs-info-bg-subtle: #312829; --bs-info-border-subtle: #242424;
+  --pink: #f5a9b8; --pink-hover: #f8c2cd; --on-pink: #0e0e0e;
+  --danger: #d97a7a; --on-danger: #0e0e0e;
+}
+
+.btn { --bs-btn-focus-box-shadow: 0 0 0 .25rem color-mix(in srgb, var(--pink) 35%, transparent); }
+.btn-primary {
+  --bs-btn-color: var(--on-pink); --bs-btn-bg: var(--pink); --bs-btn-border-color: var(--pink);
+  --bs-btn-hover-color: var(--on-pink); --bs-btn-hover-bg: var(--pink-hover); --bs-btn-hover-border-color: var(--pink-hover);
+  --bs-btn-active-color: var(--on-pink); --bs-btn-active-bg: var(--pink-hover); --bs-btn-active-border-color: var(--pink-hover);
+}
+.btn-outline-primary {
+  --bs-btn-color: var(--pink); --bs-btn-border-color: var(--pink);
+  --bs-btn-hover-color: var(--on-pink); --bs-btn-hover-bg: var(--pink); --bs-btn-hover-border-color: var(--pink);
+  --bs-btn-active-color: var(--on-pink); --bs-btn-active-bg: var(--pink-hover); --bs-btn-active-border-color: var(--pink-hover);
+}
+.btn-outline-secondary {
+  --bs-btn-color: var(--bs-secondary-color); --bs-btn-border-color: var(--bs-border-color);
+  --bs-btn-hover-color: var(--pink); --bs-btn-hover-bg: transparent; --bs-btn-hover-border-color: var(--pink);
+  --bs-btn-active-color: var(--pink); --bs-btn-active-bg: transparent; --bs-btn-active-border-color: var(--pink);
+}
+.btn-danger {
+  --bs-btn-color: var(--on-danger); --bs-btn-bg: var(--danger); --bs-btn-border-color: var(--danger);
+  --bs-btn-hover-color: var(--on-danger); --bs-btn-hover-bg: var(--danger); --bs-btn-hover-border-color: var(--bs-body-color);
+  --bs-btn-active-color: var(--on-danger); --bs-btn-active-bg: var(--danger); --bs-btn-active-border-color: var(--bs-body-color);
+}
+.badge-on { color: var(--on-pink); background: var(--pink); }
+.badge-off { color: var(--bs-secondary-color); border: 1px solid var(--bs-border-color); }
+.form-control { background-color: var(--bs-tertiary-bg); }
+.form-control:focus {
+  background-color: var(--bs-tertiary-bg); border-color: var(--pink);
+  box-shadow: 0 0 0 .25rem color-mix(in srgb, var(--pink) 20%, transparent);
+}
+`;
+
+const appCss = `${themeCss}
 body { min-height: 100vh; display: flex; flex-direction: column; }
 main.container { flex: 1; max-width: 34rem; }
 .bi { width: 1em; height: 1em; vertical-align: -.125em; }
