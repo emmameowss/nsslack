@@ -1,0 +1,75 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SlackRateLimited, SlackTokenRevoked, createSlackApi } from '../src/slack.js';
+import { mayWrite } from '../src/status.js';
+
+const config = { baseUrl: 'https://x.example', slackClientId: 'id', slackClientSecret: 'shh', slackTeamId: 'T1' };
+const SCOPES = 'users.profile:read,users.profile:write';
+let reply: { body: unknown; status?: number; headers?: Record<string, string> };
+const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+  new Response(JSON.stringify(reply.body), { status: reply.status ?? 200, headers: reply.headers }));
+const slack = createSlackApi(config, fetchMock);
+const sent = () => {
+  const [url, init] = fetchMock.mock.lastCall!;
+  return { url: String(url), auth: new Headers(init!.headers).get('authorization'), form: init!.body as URLSearchParams };
+};
+
+beforeEach(() => {
+  fetchMock.mockClear();
+  reply = { body: { ok: true } };
+});
+
+describe('sign-in', () => {
+  it('asks for only the two user scopes', () => {
+    const url = new URL(slack.authorizeUrl('abc'));
+    expect(url.origin + url.pathname).toBe('https://slack.com/oauth/v2/authorize');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      client_id: 'id', user_scope: SCOPES, redirect_uri: 'https://x.example/slack/callback', state: 'abc', team: 'T1',
+    });
+  });
+  it('returns the user token', async () => {
+    reply.body = { ok: true, team: { id: 'T1' }, authed_user: { id: 'U1', scope: SCOPES, access_token: 'xoxp' } };
+    expect(await slack.exchangeCode('c')).toEqual({ teamId: 'T1', userId: 'U1', token: 'xoxp' });
+    expect(Object.fromEntries(sent().form)).toMatchObject({ code: 'c', client_id: 'id', client_secret: 'shh' });
+  });
+  it('rejects a missing scope', async () => {
+    reply.body = { ok: true, team: { id: 'T1' }, authed_user: { id: 'U1', scope: 'users.profile:read', access_token: 'xoxp' } };
+    await expect(slack.exchangeCode('c')).rejects.toThrow('scope');
+  });
+});
+
+describe('status', () => {
+  it('sends seconds and returns what Slack stored', async () => {
+    const stored = 'Playing Mario &amp; Luigi:tm:';
+    reply.body = { ok: true, profile: { status_text: stored, status_emoji: ':video_game:' } };
+    const saved = await slack.setStatus('tok', 'Playing Mario & Luigi™', 1_800_000_000_999);
+    expect(saved).toEqual({ text: stored, emoji: ':video_game:' });
+    expect(sent().auth).toBe('Bearer tok');
+    expect(JSON.parse(sent().form.get('profile')!)).toEqual({
+      status_text: 'Playing Mario & Luigi™', status_emoji: ':video_game:', status_expiration: 1_800_000_000,
+    });
+    expect(mayWrite(await slack.getStatus('tok'), saved)).toBe(true);
+  });
+  it('clears both fields', async () => {
+    await slack.clearStatus('tok');
+    expect(JSON.parse(sent().form.get('profile')!)).toEqual({ status_text: '', status_emoji: '', status_expiration: 0 });
+  });
+});
+
+describe('errors', () => {
+  it.each(['token_revoked', 'invalid_auth', 'account_inactive'])('%s means revoked', async (error) => {
+    reply.body = { ok: false, error };
+    await expect(slack.getStatus('tok')).rejects.toBeInstanceOf(SlackTokenRevoked);
+  });
+  it('reports how long to wait', async () => {
+    reply = { body: {}, status: 429, headers: { 'retry-after': '30' } };
+    const err = await slack.getStatus('tok').catch((e) => e);
+    expect(err).toBeInstanceOf(SlackRateLimited);
+    expect(err.retryAfterMs).toBe(30_000);
+  });
+  it('fails on anything else', async () => {
+    reply.body = { ok: false, error: 'fatal_error' };
+    await expect(slack.revoke('tok')).rejects.toThrow('auth.revoke: fatal_error');
+    reply = { body: 'oops', status: 500 };
+    await expect(slack.getStatus('tok')).rejects.toThrow('500');
+  });
+});
