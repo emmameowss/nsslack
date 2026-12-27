@@ -1,0 +1,268 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Link, LookupResult } from '../src/types.js';
+import { createWeb } from '../src/web.js';
+
+const BASE = 'https://status.example.com';
+const NOW = 1_800_000_000_000;
+const KEY = { teamId: 'T1', userId: 'U1' };
+
+function setup() {
+  const db = new Map<string, Link>();
+  const store = {
+    getLink: vi.fn((k: { userId: string }) => db.get(k.userId) ?? null),
+    saveSignIn: vi.fn((k: typeof KEY) => {
+      if (!db.has(k.userId)) db.set(k.userId, link());
+    }),
+  };
+  const slack = {
+    authorizeUrl: vi.fn((state: string) => `https://slack.com/oauth/v2/authorize?state=${state}`),
+    exchangeCode: vi.fn(async () => ({ ...KEY, token: 'xoxp-secret' })),
+    revoke: vi.fn(async () => {}),
+  };
+  const nintendo = { botFriendCode: vi.fn(async () => '1234-5678-9012') };
+  const links = {
+    lookup: vi.fn(async (): Promise<LookupResult> => ({ ok: true, user: { nsaId: 'n1', nickname: 'Robin' } })),
+    confirm: vi.fn(async (): Promise<'ok' | 'expired' | 'claimed'> => 'ok'),
+    cancel: vi.fn(async () => {}),
+    pause: vi.fn(async () => {}),
+    resume: vi.fn(async () => {}),
+    disconnect: vi.fn(async () => {}),
+  };
+  const health = { lastSuccessAt: NOW as number | null };
+  const config = { baseUrl: BASE, sessionSecret: 'test-secret', slackTeamId: 'T1', sourceUrl: 'https://example.com/src' };
+  const app = createWeb({ config, store, slack, nintendo, links, worker: { health: () => health }, now: () => NOW });
+  return { app, db, store, slack, nintendo, links, health };
+}
+
+function link(patch: Partial<Link> = {}): Link {
+  return { ...KEY, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastExpiresAt: null, ...patch };
+}
+
+const cookieOf = (res: Response) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+
+let t: ReturnType<typeof setup>;
+beforeEach(() => {
+  t = setup();
+});
+
+async function signIn(patch: Partial<Link> = {}) {
+  const start = await t.app.request('/slack/start');
+  const state = new URL(start.headers.get('location')!).searchParams.get('state');
+  const res = await t.app.request(`/slack/callback?code=abc&state=${state}`, { headers: { cookie: cookieOf(start) } });
+  t.db.set(KEY.userId, link(patch));
+  return res;
+}
+
+const get = (cookie: string, path = '/') => t.app.request(path, { headers: { cookie } });
+const post = (cookie: string, path: string, body: Record<string, string> = {}, origin: string | null = BASE) =>
+  t.app.request(path, {
+    method: 'POST',
+    headers: { cookie, ...(origin ? { origin } : {}) },
+    body: new URLSearchParams(body),
+  });
+
+describe('sign-in', () => {
+  it('rejects a missing or wrong state', async () => {
+    const start = await t.app.request('/slack/start');
+    expect((await t.app.request('/slack/callback?code=abc')).status).toBe(400);
+    const wrong = await t.app.request('/slack/callback?code=abc&state=nope', { headers: { cookie: cookieOf(start) } });
+    expect(wrong.status).toBe(400);
+    expect(t.slack.exchangeCode).not.toHaveBeenCalled();
+  });
+
+  it('refuses other workspaces and revokes the token', async () => {
+    t.slack.exchangeCode.mockResolvedValue({ teamId: 'T2', userId: 'U1', token: 'xoxp-other' });
+    const res = await signIn();
+    expect(res.status).toBe(403);
+    expect(t.store.saveSignIn).not.toHaveBeenCalled();
+    expect(t.slack.revoke).toHaveBeenCalledWith('xoxp-other');
+  });
+
+  it('sets a locked-down 30-day session cookie', async () => {
+    const res = await signIn();
+    expect(res.headers.get('location')).toBe('/');
+    const session = res.headers.getSetCookie().find((c) => c.includes('session='))!;
+    for (const attr of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Max-Age=2592000']) expect(session).toContain(attr);
+    expect(session).not.toContain('xoxp');
+  });
+
+  it('treats a changed cookie as signed out', async () => {
+    const cookie = cookieOf(await signIn({ state: 'connected' }));
+    expect(await (await get(cookie)).text()).toContain('Connected');
+    expect(await (await get(cookie.replace('U1', 'U2'))).text()).toContain('Sign in with Slack');
+  });
+
+  it('handles someone declining in Slack', async () => {
+    const res = await t.app.request('/slack/callback?error=access_denied');
+    expect(res.headers.get('location')).toBe('/?notice=declined');
+    expect(await (await t.app.request('/?notice=declined')).text()).toContain('Sign-in was cancelled');
+  });
+
+  it('explains when Slack fails', async () => {
+    t.slack.exchangeCode.mockRejectedValue(new Error('xoxp-leak'));
+    const res = await signIn();
+    expect(res.status).toBe(502);
+    expect(await res.text()).not.toContain('xoxp-leak');
+  });
+});
+
+describe('form protection', () => {
+  it.each([null, 'https://evil.example'])('rejects origin %s', async (origin) => {
+    const cookie = cookieOf(await signIn({ state: 'connected' }));
+    expect((await post(cookie, '/disconnect', {}, origin)).status).toBe(403);
+    expect(t.links.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('sends signed-out posts home', async () => {
+    const res = await post('', '/pause');
+    expect(res.headers.get('location')).toBe('/');
+    expect(t.links.pause).not.toHaveBeenCalled();
+  });
+
+  it('keeps an origin on form posts and blocks framing', async () => {
+    const res = await t.app.request('/');
+    expect(res.headers.get('referrer-policy')).toBe('same-origin');
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+});
+
+describe('pages', () => {
+  it('shows the signed-out page', async () => {
+    const body = await (await t.app.request('/')).text();
+    expect(body).toContain("Your Slack status will show the Switch game you're playing. Everyone in your workspace can see it.");
+  });
+
+  it('asks a new person for their code', async () => {
+    expect(await (await get(cookieOf(await signIn()))).text()).toContain('name="code"');
+  });
+
+  it('asks them to confirm the nickname, escaped', async () => {
+    t.links.lookup.mockResolvedValue({ ok: true, user: { nsaId: 'n1', nickname: '<script>' } });
+    const body = await (await post(cookieOf(await signIn()), '/link/lookup', { code: 'SW-1111-2222-3333' })).text();
+    expect(t.links.lookup).toHaveBeenCalledWith(KEY, 'SW-1111-2222-3333');
+    expect(body).toContain('&lt;script&gt;');
+    expect(body).not.toContain('<script>');
+    expect(body).toContain('action="/link/confirm"');
+  });
+
+  it('shows the bot code while waiting, and refreshes', async () => {
+    const body = await (await get(cookieOf(await signIn({ state: 'waiting' })))).text();
+    expect(body).toContain('SW-1234-5678-9012');
+    expect(body).toContain('Already sent a request? Cancel it on your Switch and send a new one.');
+    expect(body).toContain('http-equiv="refresh" content="15"');
+  });
+
+  it('shows the current game', async () => {
+    const cookie = cookieOf(await signIn({ state: 'connected', nickname: 'Robin', codeLast4: '3333', lastRequested: 'Playing Mario Kart World', lastExpiresAt: NOW + 1 }));
+    const body = await (await get(cookie)).text();
+    expect(body).toContain('Playing Mario Kart World');
+    expect(body).toContain('3333');
+  });
+
+  it('does not show an expired game', async () => {
+    const cookie = cookieOf(await signIn({ state: 'connected', lastRequested: 'Playing Mario Kart World', lastExpiresAt: NOW }));
+    const body = await (await get(cookie)).text();
+    expect(body).not.toContain('Mario Kart World');
+    expect(body).toContain("Nothing playing right now. If that's wrong, check that your Switch shares your online status with friends.");
+  });
+
+  it('offers resume when paused', async () => {
+    const body = await (await get(cookieOf(await signIn({ state: 'paused' })))).text();
+    expect(body).toContain('action="/resume"');
+    expect(body).not.toContain('action="/pause"');
+  });
+
+  it('serves bootstrap itself', async () => {
+    const body = await (await t.app.request('/')).text();
+    expect(body).not.toMatch(/(href|src)="https?:[^"]+\.(css|js)"/);
+    const css = await t.app.request('/assets/bootstrap.css');
+    expect(css.headers.get('content-type')).toContain('text/css');
+    expect(await css.text()).toContain('Bootstrap');
+  });
+
+  it('has a not-found page', async () => {
+    expect((await t.app.request('/nope')).status).toBe(404);
+  });
+});
+
+describe('linking', () => {
+  it.each([
+    ['invalid', 'A friend code has 12 digits'],
+    ['not_found', "We couldn't find that friend code"],
+    ['claimed', "That Switch account is already linked to someone else. If it's yours, ask whoever runs this app to release it."],
+  ] as const)('explains %s and keeps what was typed', async (reason, message) => {
+    t.links.lookup.mockResolvedValue({ ok: false, reason });
+    const res = await post(cookieOf(await signIn()), '/link/lookup', { code: 'SW-"1"' });
+    const body = await res.text();
+    expect(res.status).toBe(422);
+    expect(body).toContain(message);
+    expect(body).toContain('value="SW-&quot;1&quot;"');
+  });
+
+  it('limits lookups to ten an hour', async () => {
+    const cookie = cookieOf(await signIn());
+    for (let i = 0; i < 10; i++) expect((await post(cookie, '/link/lookup', { code: '1' })).status).toBe(200);
+    expect((await post(cookie, '/link/lookup', { code: '1' })).status).toBe(429);
+    expect(t.links.lookup).toHaveBeenCalledTimes(10);
+  });
+
+  it('survives Nintendo being down', async () => {
+    t.links.lookup.mockRejectedValue(new Error('down'));
+    t.nintendo.botFriendCode.mockRejectedValue(new Error('down'));
+    const cookie = cookieOf(await signIn());
+    const lookup = await post(cookie, '/link/lookup', { code: '1' });
+    expect(lookup.status).toBe(503);
+    expect(await lookup.text()).toContain("Nintendo isn't responding. Try again in a few minutes.");
+    t.db.set('U1', link({ state: 'waiting' }));
+    const waiting = await get(cookie);
+    expect(waiting.status).toBe(200);
+    expect(await waiting.text()).toContain("Nintendo isn't responding.");
+  });
+
+  it('does not look up a new code for someone already linked', async () => {
+    const cookie = cookieOf(await signIn({ state: 'connected' }));
+    expect((await post(cookie, '/link/lookup', { code: '1' })).headers.get('location')).toBe('/');
+    expect(t.links.lookup).not.toHaveBeenCalled();
+  });
+
+  it('handles an expired or claimed confirmation', async () => {
+    const cookie = cookieOf(await signIn());
+    t.links.confirm.mockResolvedValue('expired');
+    expect(await (await post(cookie, '/link/confirm')).text()).toContain('Enter your code again');
+    t.links.confirm.mockResolvedValue('claimed');
+    expect(await (await post(cookie, '/link/confirm')).text()).toContain('already linked to someone else');
+  });
+
+  it.each([
+    ['/link/confirm', 'confirm', 'new'],
+    ['/link/cancel', 'cancel', 'waiting'],
+    ['/pause', 'pause', 'connected'],
+    ['/resume', 'resume', 'paused'],
+  ] as const)('%s acts and goes home', async (path, method, state) => {
+    const res = await post(cookieOf(await signIn({ state })), path);
+    expect(t.links[method]).toHaveBeenCalledWith(KEY);
+    expect(res.headers.get('location')).toBe('/');
+  });
+
+  it.each([
+    ['/disconnect', '/?notice=disconnected', 1],
+    ['/sign-out', '/', 0],
+  ])('%s signs out', async (path, location, calls) => {
+    const res = await post(cookieOf(await signIn({ state: 'connected' })), path);
+    expect(res.headers.get('location')).toBe(location);
+    expect(res.headers.getSetCookie().join()).toContain('Max-Age=0');
+    expect(t.links.disconnect).toHaveBeenCalledTimes(calls);
+  });
+});
+
+describe('health', () => {
+  it.each([
+    [NOW - 20 * 60_000, 200],
+    [NOW - 20 * 60_000 - 1, 503],
+    [null, 503],
+  ])('last success %s gives %i', async (at, status) => {
+    t.health.lastSuccessAt = at;
+    expect((await t.app.request('/health')).status).toBe(status);
+  });
+});
