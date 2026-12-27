@@ -61,6 +61,7 @@ const games = ['Animal Crossing: New Horizons', 'Mario Kart World', 'Super Smash
   .map((name, i) => ({ id: `g${i}`, name, hasIcon: i < 3 }));
 const swatch = (i: number) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="hsl(${i * 110} 60% 55%)"/></svg>`;
+const hidden = new Set<string>();
 const emojis = new Map([['g2', { emoji: ':not_a_real_one:', rejected: true }]]);
 
 const app = createWeb({
@@ -68,6 +69,8 @@ const app = createWeb({
   store: {
     getLink: () => link,
     listGames: () => games,
+    getHidden: () => hidden,
+    setHidden: (_key, id, hide) => void (hide ? hidden.add(id) : hidden.delete(id)),
     getIcon: (id) => ({ type: 'image/svg+xml', body: new TextEncoder().encode(swatch(Number(id.slice(1)))) }),
     getEmojis: () => emojis,
     setEmoji: (_key, id, emoji) => {

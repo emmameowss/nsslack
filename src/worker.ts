@@ -127,8 +127,11 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     if (!presence) return handleMissing(link);
     misses.delete(idOf(link));
     if (link.state === 'connected') {
-      if (presence.playing) store.saveGame({ id: presence.gameId, name: presence.game, iconUrl: presence.iconUrl }, now());
-      await updateStatus(link, presence);
+      const hidden = presence.playing && store.getHidden(link).has(presence.gameId);
+      if (presence.playing && !hidden) {
+        store.saveGame({ id: presence.gameId, name: presence.game, iconUrl: presence.iconUrl }, now());
+      }
+      await updateStatus(link, hidden ? { playing: false } : presence);
     } else if (hasStatus(link)) await links.endStatus(link);
   });
 

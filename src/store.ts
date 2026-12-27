@@ -67,11 +67,17 @@ export function openStore(path: string, cipher: Cipher): Store {
       rejected INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (team_id, user_id, game_id)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS hidden_games (
+      team_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      game_id TEXT NOT NULL,
+      PRIMARY KEY (team_id, user_id, game_id)
+    ) STRICT;
   `);
   // Added after launch.
   const columns = db.prepare("SELECT name FROM pragma_table_info('links')").all().map((row) => row.name);
-  for (const name of ['last_requested_emoji', 'last_emoji_url']) {
-    if (!columns.includes(name)) db.exec(`ALTER TABLE links ADD COLUMN ${name} TEXT`);
+  for (const column of ['last_requested_emoji TEXT', 'last_emoji_url TEXT']) {
+    if (!columns.includes(column.split(' ')[0]!)) db.exec(`ALTER TABLE links ADD COLUMN ${column}`);
   }
 
   const check = db.prepare("SELECT value FROM secrets WHERE name = 'keyCheck'").get() as Row | undefined;
@@ -128,6 +134,7 @@ export function openStore(path: string, cipher: Cipher): Store {
     },
     deleteLink({ teamId, userId }) {
       db.prepare('DELETE FROM emojis WHERE team_id = ? AND user_id = ?').run(teamId, userId);
+      db.prepare('DELETE FROM hidden_games WHERE team_id = ? AND user_id = ?').run(teamId, userId);
       db.prepare('DELETE FROM links WHERE team_id = ? AND user_id = ?').run(teamId, userId);
     },
     saveGame({ id, name, iconUrl }, playedAt) {
@@ -161,6 +168,15 @@ export function openStore(path: string, cipher: Cipher): Store {
     rejectEmoji({ teamId, userId }, gameId, emoji) {
       db.prepare('UPDATE emojis SET rejected = 1 WHERE team_id = ? AND user_id = ? AND game_id = ? AND emoji = ?')
         .run(teamId, userId, gameId, emoji);
+    },
+    getHidden({ teamId, userId }) {
+      const rows = db.prepare('SELECT game_id FROM hidden_games WHERE team_id = ? AND user_id = ?').all(teamId, userId);
+      return new Set(rows.map((row) => row.game_id as string));
+    },
+    setHidden({ teamId, userId }, gameId, hidden) {
+      db.prepare(hidden
+        ? 'INSERT OR IGNORE INTO hidden_games (team_id, user_id, game_id) VALUES (?, ?, ?)'
+        : 'DELETE FROM hidden_games WHERE team_id = ? AND user_id = ? AND game_id = ?').run(teamId, userId, gameId);
     },
     getSecret(name) {
       const row = db.prepare('SELECT value FROM secrets WHERE name = ?').get(name) as Row | undefined;

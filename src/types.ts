@@ -68,7 +68,7 @@ export interface Store {
   /** Creates a new link, or only replaces the token. */
   saveSignIn(key: UserKey, slackToken: string): void;
   updateLink(key: UserKey, patch: LinkPatch): void;
-  /** Also deletes their emojis. */
+  /** Also deletes their emojis and hidden games. */
   deleteLink(key: UserKey): void;
   saveGame(game: SeenGame, playedAt: number): void;
   /** Last played first. */
@@ -81,6 +81,9 @@ export interface Store {
   setEmoji(key: UserKey, gameId: string, emoji: string | null): void;
   /** Does nothing if they've since picked another. */
   rejectEmoji(key: UserKey, gameId: string, emoji: string): void;
+  /** IDs of games they don't want shown. */
+  getHidden(key: UserKey): Set<string>;
+  setHidden(key: UserKey, gameId: string, hidden: boolean): void;
   getSecret(name: SecretName): string | null;
   setSecret(name: SecretName, value: string | null): void;
   backup(path: string): Promise<void>;

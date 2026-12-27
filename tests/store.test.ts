@@ -124,7 +124,14 @@ describe('games', () => {
     expect(store.getEmojis(A).get('g1')?.rejected).toBe(true);
     store.setEmoji(A, 'g1', ':c:');
     expect(store.getEmojis(A).get('g1')).toEqual({ emoji: ':c:', rejected: false });
+    store.setHidden(A, 'g1', true);
+    store.setHidden(A, 'g1', true);
+    store.setHidden(A, 'g2', true);
+    store.setHidden(A, 'g2', false);
+    expect(store.getHidden(A)).toEqual(new Set(['g1']));
+    expect(store.getHidden({ ...A, userId: 'other' }).size).toBe(0);
     store.deleteLink(A);
+    expect(store.getHidden(A).size).toBe(0);
     expect(store.getEmojis(A).size).toBe(0);
     expect(store.getEmojis({ ...A, userId: 'other' }).size).toBe(1);
     store.setEmoji({ ...A, userId: 'other' }, 'g1', null);
@@ -137,7 +144,7 @@ describe('games', () => {
     old.updateLink(A, { lastRequested: 'Playing Smash' });
     old.close();
     const db = new DatabaseSync(path);
-    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; DROP TABLE games; DROP TABLE emojis');
+    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; DROP TABLE hidden_games; DROP TABLE games; DROP TABLE emojis');
     db.close();
     const store = openStore(path, cipher);
     expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null });

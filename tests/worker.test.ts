@@ -290,6 +290,16 @@ describe('games and emojis', () => {
     await tick();
     expect(w.link()).toMatchObject({ lastRequested: 'Playing Smash', lastEmojiUrl: null });
   });
+  it('treats a hidden game like not playing', async () => {
+    w.statuses.set('tok-U1', LUNCH);
+    await tick();
+    w.store.setHidden(U1, 'g-Smash', true);
+    await tick();
+    expect(w.statuses.get('tok-U1')).toEqual(LUNCH);
+    w.store.setHidden(U1, 'g-Smash', false);
+    await tick();
+    expect(statusOf()).toBe('Playing Smash');
+  });
   it('switches emoji mid-game', async () => {
     await tick();
     w.store.setEmoji(U1, 'g-Smash', ':mushroom:');

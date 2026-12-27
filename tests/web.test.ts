@@ -17,6 +17,8 @@ function setup() {
     getIcon: vi.fn((id: string) => (id === 'g1' ? { type: 'image/png', body: new Uint8Array([1, 2]) } : null)),
     getEmojis: vi.fn(() => new Map<string, EmojiChoice>()),
     setEmoji: vi.fn(),
+    getHidden: vi.fn(() => new Set<string>()),
+    setHidden: vi.fn(),
   };
   const slack = {
     authorizeUrl: vi.fn((state: string) => `https://slack.com/oauth/v2/authorize?state=${state}`),
@@ -359,6 +361,19 @@ describe('games', () => {
     expect(res.headers.get('content-security-policy')).toContain("img-src 'self' data: https://emoji.slack-edge.com https://a.slack-edge.com");
   });
 
+  it('hides and unhides games, but only ones on the page', async () => {
+    t.store.getHidden.mockReturnValue(new Set(['g2']));
+    const cookie = cookieOf(await signIn({ state: 'connected' }));
+    const body = await (await get(cookie, '/games')).text();
+    expect(body.indexOf('Zelda')).toBeLessThan(body.indexOf('Smash'));
+    expect(body).toMatch(/id="h-g2"[^>]* checked/);
+    expect(body).not.toMatch(/id="h-g1"[^>]* checked/);
+    await post(cookie, '/games', { 'e-g1': '', 'h-g1': 'on' });
+    expect(t.store.setHidden.mock.calls).toEqual([[KEY, 'g1', true]]);
+    t.store.setHidden.mockClear();
+    await post(cookie, '/games', { 'e-g2': '' });
+    expect(t.store.setHidden.mock.calls).toEqual([[KEY, 'g2', false]]);
+  });
   describe('with lots of games', () => {
     const many = Array.from({ length: 70 }, (_, i) => ({ id: `g${i}`, name: `Game ${i}`, hasIcon: false }));
     const idsIn = (body: string) => [...body.matchAll(/<input[^>]* id="e-(g\d+)"/g)].map((m) => m[1]);

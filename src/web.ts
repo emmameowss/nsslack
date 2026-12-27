@@ -24,7 +24,7 @@ const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax'
 
 export interface WebDeps {
   config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
-  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji'>;
+  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden'>;
   slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
@@ -205,11 +205,13 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const show = showOf(c.req.query('show'));
     const emojis = store.getEmojis(keyOf(link));
     const found = store.listGames().filter((game) => searchable(game.name).includes(searchable(q)));
+    const hidden = store.getHidden(keyOf(link));
     // Theirs first. Otherwise the order stays.
-    found.sort((a, b) => Number(emojis.has(b.id)) - Number(emojis.has(a.id)));
+    const isTheirs = ({ id }: { id: string }) => Number(emojis.has(id) || hidden.has(id));
+    found.sort((a, b) => isTheirs(b) - isTheirs(a));
     const games = found.slice(0, show).map((game) => {
       const choice = emojis.get(game.id);
-      return { ...game, emoji: choice?.emoji ?? '', error: choice?.rejected ? emojiErrors.rejected : undefined };
+      return { ...game, hidden: hidden.has(game.id), emoji: choice?.emoji ?? '', error: choice?.rejected ? emojiErrors.rejected : undefined };
     });
     const saved = c.req.query('saved') === '1';
     return render(c, 'games', gamesPage({ games, q, show, hasMore: found.length > show, saved }), { signedIn: true });
@@ -221,6 +223,8 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const key = keyOf(link);
     const body = await c.req.parseBody();
     const emojis = store.getEmojis(key);
+    const hiddenBefore = store.getHidden(key);
+    const hiddenChanges: [gameId: string, hidden: boolean][] = [];
     const changes: [gameId: string, emoji: string | null][] = [];
     let valid = true;
 
@@ -229,20 +233,23 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
       if (typeof input !== 'string') return [];
       const before = emojis.get(game.id)?.emoji ?? '';
       const typed = input.trim();
+      const hidden = body[`h-${game.id}`] === 'on';
+      if (hidden !== hiddenBefore.has(game.id)) hiddenChanges.push([game.id, hidden]);
       const emoji = typed ? normalizeEmoji(typed) : EMOJI;
       if (!emoji) {
         valid = false;
-        return { ...game, emoji: typed, error: emojiErrors.invalid };
+        return { ...game, hidden, emoji: typed, error: emojiErrors.invalid };
       }
       const after = emoji === EMOJI ? '' : emoji;
       if (after !== before) changes.push([game.id, after || null]);
-      return { ...game, emoji: typed };
+      return { ...game, hidden, emoji: typed };
     });
     const q = typeof body.q === 'string' ? body.q.slice(0, 100) : '';
     const show = showOf(body.show);
     if (!valid) return render(c, 'games', gamesPage({ games, q, show, hasMore: false }), { status: 422, signedIn: true });
 
     for (const [gameId, emoji] of changes) store.setEmoji(key, gameId, emoji);
+    for (const [gameId, hidden] of hiddenChanges) store.setHidden(key, gameId, hidden);
     return c.redirect(gamesUrl(q, show, true), 303);
   });
 

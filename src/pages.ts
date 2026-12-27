@@ -191,6 +191,7 @@ export interface GameRow {
   id: string;
   name: string;
   hasIcon: boolean;
+  hidden: boolean;
   emoji: string;
   error?: Html;
 }
@@ -200,13 +201,19 @@ export const emojiErrors = {
   rejected: html`slack doesn't have that emoji, so you got the controller`,
 };
 
-function gameRow({ id, name, hasIcon, emoji, error }: GameRow): Html {
+function gameRow({ id, name, hasIcon, hidden, emoji, error }: GameRow): Html {
   return html`
     <li class="game border-top py-3">
       ${hasIcon
         ? html`<img class="game-icon rounded" src="/games/${id}/icon" alt="" loading="lazy">`
         : html`<span class="game-icon rounded bg-body-tertiary border text-body-secondary">${icon('controller')}</span>`}
-      <label class="text-break" for="e-${id}">${name}</label>
+      <div>
+        <label class="text-break" for="e-${id}">${name}</label>
+        <div class="form-check small text-body-secondary mb-0">
+          <input class="form-check-input" type="checkbox" id="h-${id}" name="h-${id}" ${hidden ? 'checked' : ''}>
+          <label class="form-check-label" for="h-${id}">hide<span class="visually-hidden"> ${name}</span></label>
+        </div>
+      </div>
       <div class="game-emoji">
         <input class="form-control ${error ? 'is-invalid' : ''}" id="e-${id}" name="e-${id}" value="${emoji}"
           placeholder="${EMOJI}" maxlength="130" autocomplete="off" autocapitalize="none" spellcheck="false"
@@ -238,7 +245,7 @@ export function gamesPage({ games, q, show, hasMore, saved }: GamesView): Html {
     ${saved ? alert('info', html`saved. if you're playing right now, give it a minute`) : ''}
     ${card(html`
       <h1 class="h4">game emojis</h1>
-      <p>pick an emoji for each game and it'll show on slack instead of the controller. custom ones work too, just use the name</p>
+      <p>pick an emoji for each game and it'll show on slack instead of the controller. custom ones work too, just use the name. hidden games never show up in your status</p>
       ${games.length || q
         ? html`<form class="input-group mb-3" method="get" action="/games" role="search">
             <input class="form-control" type="search" name="q" value="${q}" placeholder="find a game" aria-label="find a game" maxlength="100">

@@ -87,6 +87,8 @@ const themeCss = `
 .badge-on { color: var(--on-pink); background: var(--pink); }
 .badge-off { color: var(--bs-secondary-color); border: 1px solid var(--bs-border-color); }
 .form-control { background-color: var(--bs-tertiary-bg); }
+.form-check-input:checked { background-color: var(--pink); border-color: var(--pink); }
+.form-check-input:focus { border-color: var(--pink); box-shadow: 0 0 0 .25rem color-mix(in srgb, var(--pink) 20%, transparent); }
 .form-control:focus {
   background-color: var(--bs-tertiary-bg); border-color: var(--pink);
   box-shadow: 0 0 0 .25rem color-mix(in srgb, var(--pink) 20%, transparent);
@@ -163,10 +165,10 @@ form.addEventListener('click', async (event) => {
   try {
     const res = await fetch(more.href);
     const next = new DOMParser().parseFromString(await res.text(), 'text/html');
-    const added = [...next.querySelectorAll('.game')].filter((row) => !document.getElementById(row.querySelector('input').id));
+    const added = [...next.querySelectorAll('.game')].filter((row) => !document.getElementById(row.querySelector('.form-control').id));
     form.querySelector('ul').append(...added);
     form.elements.show.value = next.querySelector('[name=show]').value;
-    added[0]?.querySelector('input').focus();
+    added[0]?.querySelector('.form-control').focus();
     const nextMore = next.getElementById('more');
     if (nextMore) more.replaceWith(nextMore);
     else more.remove();
