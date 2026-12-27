@@ -5,6 +5,7 @@ import type { Link } from './types.js';
 export type Html = ReturnType<typeof html>;
 
 const themeUrl = assetUrl('theme.js');
+const codeUrl = assetUrl('code.js');
 const bootstrapUrl = assetUrl('bootstrap.css');
 const appUrl = assetUrl('app.css');
 
@@ -93,11 +94,12 @@ export function codePage(o: { error?: Html; code?: string } = {}): Html {
     <form method="post" action="/link/lookup">
       <label class="form-label" for="code">friend code</label>
       <input class="form-control form-control-lg ${o.error ? 'is-invalid' : ''}" id="code" name="code"
-        value="${o.code ?? ''}" placeholder="SW-0000-0000-0000" maxlength="40" autocomplete="off" required autofocus
+        value="${o.code ?? ''}" placeholder="SW-0000-0000-0000" maxlength="40" inputmode="numeric" autocomplete="off" required autofocus
         ${o.error ? html`aria-invalid="true" aria-describedby="code-error"` : ''}>
       ${o.error ? html`<div class="invalid-feedback" id="code-error">${o.error}</div>` : ''}
       <button class="btn btn-primary w-100 mt-3">next</button>
-    </form>`);
+    </form>
+    <script src="${codeUrl}"></script>`);
 }
 
 export function confirmPage(nickname: string): Html {

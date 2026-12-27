@@ -108,10 +108,23 @@ dark.addEventListener('change', apply);
 apply();
 `;
 
+// Adds the SW- and dashes, keeping the caret after the same digit.
+const codeJs = `
+const input = document.getElementById('code');
+const format = (digits) => digits && 'SW-' + digits.match(/.{1,4}/g).join('-');
+const digitsOf = (text) => text.replace(/[^0-9]/g, '').slice(0, 12);
+input.addEventListener('input', () => {
+  const caret = format(digitsOf(input.value.slice(0, input.selectionStart))).length;
+  input.value = format(digitsOf(input.value));
+  input.setSelectionRange(caret, caret);
+});
+`;
+
 Object.assign(assets, {
   'bootstrap.css': { type: 'text/css; charset=utf-8', body: read('bootstrap/dist/css/bootstrap.min.css') },
   'app.css': { type: 'text/css; charset=utf-8', body: appCss },
   'theme.js': { type: 'text/javascript; charset=utf-8', body: themeJs },
+  'code.js': { type: 'text/javascript; charset=utf-8', body: codeJs },
 });
 
 const icons = new Map<string, string>();
