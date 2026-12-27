@@ -23,7 +23,7 @@ export function layout(o: LayoutOptions, content: Html): Html {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  ${o.refresh ? html`<meta http-equiv="refresh" content="15">` : ''}
+  ${o.refresh ? html`<noscript><meta http-equiv="refresh" content="15"></noscript>` : ''}
   <title>${o.title} · nsslack</title>
   <script src="${themeUrl}"></script>
   <link rel="stylesheet" href="${bootstrapUrl}">
@@ -116,6 +116,7 @@ export function confirmPage(nickname: string): Html {
 
 export function waitingPage(botCode: string | null): Html {
   return card(html`
+    <div id="live" data-page="waiting" data-every="3">
     ${step(3)}
     <h1 class="h4">add the bot as a friend</h1>
     ${botCode
@@ -133,7 +134,9 @@ export function waitingPage(botCode: string | null): Html {
     <p class="text-body-secondary small">sent one before getting to this page? cancel it and send it again, old ones don't count</p>
     <form method="post" action="/link/cancel">
       <button class="btn btn-outline-secondary w-100">use a different code</button>
-    </form>`);
+    </form>
+    </div>
+    <script src="${liveUrl}"></script>`);
 }
 
 export function accountPage(link: Link, now: number): Html {
@@ -141,7 +144,7 @@ export function accountPage(link: Link, now: number): Html {
   const game = !paused && link.lastRequested && (link.lastExpiresAt ?? 0) > now ? link.lastRequested : null;
 
   return card(html`
-    <div id="live">
+    <div id="live" data-page="account" data-every="10">
     <div class="d-flex justify-content-between align-items-start gap-3">
       <div>
         <h1 class="h4 mb-0 text-break">${link.nickname ?? 'your switch'}</h1>

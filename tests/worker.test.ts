@@ -76,6 +76,44 @@ describe('friend requests', () => {
   });
 });
 
+describe('quick request checks', () => {
+  const wait = (ago = 0) => {
+    w.add('U1', { state: 'waiting', waitingSince: w.clock.now - ago });
+    w.requests.push({ id: 'r1', nsaId: 'n-U1', createdAt: w.clock.now });
+  };
+
+  it('accept a match between ticks', async () => {
+    wait();
+    expect(await w.worker.checkRequests()).toBe(true);
+    expect(w.link()?.state).toBe('connected');
+    expect(await w.worker.checkRequests()).toBe(false);
+    expect(w.nintendo.listRequests).toHaveBeenCalledTimes(1);
+  });
+  it('stop after ten minutes, leaving it to the normal tick', async () => {
+    wait(11 * MIN);
+    expect(await w.worker.checkRequests()).toBe(false);
+    expect(w.nintendo.listRequests).not.toHaveBeenCalled();
+    await tick();
+    expect(w.link()?.state).toBe('connected');
+  });
+  it('ease off for five minutes after a failure', async () => {
+    wait();
+    w.nintendo.listRequests.mockRejectedValueOnce(new Error('down'));
+    expect(await w.worker.checkRequests()).toBe(false);
+    await w.worker.checkRequests();
+    expect(w.nintendo.listRequests).toHaveBeenCalledTimes(1);
+    w.clock.now += 5 * MIN;
+    expect(await w.worker.checkRequests()).toBe(true);
+  });
+  it('do nothing while Nintendo is down', async () => {
+    wait();
+    w.nintendo.listFriends.mockRejectedValueOnce(new Error('down'));
+    await w.worker.tick();
+    await w.worker.checkRequests();
+    expect(w.nintendo.listRequests).not.toHaveBeenCalled();
+  });
+});
+
 describe('statuses', () => {
   beforeEach(() => {
     w.add('U1');

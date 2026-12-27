@@ -115,5 +115,7 @@ export interface Links {
 
 export interface Worker {
   tick(): Promise<void>;
+  /** Accepts requests from people who just started waiting. True if any were. */
+  checkRequests(): Promise<boolean>;
   health(): { lastSuccessAt: number | null };
 }

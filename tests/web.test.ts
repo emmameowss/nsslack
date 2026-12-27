@@ -158,7 +158,9 @@ describe('pages', () => {
     const body = await (await get(cookieOf(await signIn({ state: 'waiting' })))).text();
     expect(body).toContain('SW-1234-5678-9012');
     expect(body).toContain("sent one before getting to this page? cancel it and send it again, old ones don't count");
-    expect(body).toContain('http-equiv="refresh" content="15"');
+    expect(body).toContain('<noscript><meta http-equiv="refresh" content="15"></noscript>');
+    expect(body).toContain('data-page="waiting" data-every="3"');
+    expect(body).toContain('/assets/live.js');
   });
 
   it('shows the current game', async () => {

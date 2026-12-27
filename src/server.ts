@@ -19,6 +19,7 @@ interface Overrides {
   slack?: SlackApi;
   nintendo?: NintendoApi;
   tickMs?: number;
+  quickMs?: number;
 }
 
 async function backupDaily(store: Store, dbPath: string) {
@@ -45,7 +46,7 @@ async function sendAlert(url: string | null, message: string) {
 }
 
 export async function startServer(config: Config, overrides: Overrides = {}) {
-  const { tickMs = 60_000 } = overrides;
+  const { tickMs = 60_000, quickMs = 10_000 } = overrides;
   const store = openStore(config.dbPath, createCipher(config.encryptionKey));
   const slack = overrides.slack ?? createSlackApi(config);
   const nintendo = overrides.nintendo ?? createNintendoApi(store);
@@ -68,7 +69,11 @@ export async function startServer(config: Config, overrides: Overrides = {}) {
       for (const job of [() => worker.tick(), () => backupDaily(store, config.dbPath)]) {
         await job().catch((err: Error) => console.error('Background job failed:', err.name));
       }
-      await sleep(Math.max(0, start + tickMs - now()), undefined, { signal: stopping.signal }).catch(() => {});
+      // Until then, look for friend requests. Tick early if one is accepted.
+      const next = start + tickMs;
+      do {
+        await sleep(Math.max(0, Math.min(quickMs, next - now())), undefined, { signal: stopping.signal }).catch(() => {});
+      } while (!stopping.signal.aborted && now() < next && !(await worker.checkRequests().catch(() => false)));
     }
   })();
 

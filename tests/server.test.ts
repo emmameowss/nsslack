@@ -6,7 +6,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { startServer } from '../src/server.js';
 import type { Config } from '../src/types.js';
-import { world } from './fakes.js';
+import { createCipher } from '../src/crypto.js';
+import { openStore } from '../src/store.js';
+import { key, world } from './fakes.js';
 
 let dir: string;
 let config: Config;
@@ -61,4 +63,17 @@ it('backs up daily and keeps the newest seven', async () => {
   await vi.waitFor(() => expect(readdirSync(backups).sort()).toEqual([
     '2020-01-03.sqlite', '2020-01-04.sqlite', '2020-01-05.sqlite', '2020-01-06.sqlite', '2020-01-07.sqlite', '2020-01-08.sqlite', today, 'keep-me.txt',
   ]));
+});
+
+it('accepts a request without waiting for the next tick, then ticks early', async () => {
+  const w = world();
+  const store = openStore(config.dbPath, createCipher(config.encryptionKey));
+  store.saveSignIn(key('U1'), 'tok-U1');
+  store.updateLink(key('U1'), { nsaId: 'n-U1', state: 'waiting', waitingSince: Date.now() });
+  store.close();
+  server = await startServer(config, { slack: w.slack, nintendo: w.nintendo, quickMs: 10 });
+  await vi.waitFor(() => expect(w.nintendo.listRequests).toHaveBeenCalled());
+  w.requests.push({ id: 'r1', nsaId: 'n-U1', createdAt: Date.now() });
+  await vi.waitFor(() => expect(w.nintendo.accept).toHaveBeenCalled());
+  await vi.waitFor(() => expect(w.nintendo.listFriends).toHaveBeenCalledTimes(2));
 });

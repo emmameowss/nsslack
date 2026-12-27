@@ -120,7 +120,7 @@ input.addEventListener('input', () => {
 });
 `;
 
-// Updates the account page without a full reload.
+// Updates #live without a full reload.
 const liveJs = `
 const live = document.getElementById('live');
 const check = async () => {
@@ -129,13 +129,13 @@ const check = async () => {
     const res = await fetch('/');
     if (!res.ok) return;
     const next = new DOMParser().parseFromString(await res.text(), 'text/html').getElementById('live');
-    if (!next) location.reload();
+    if (next?.dataset.page !== live.dataset.page) location.reload();
     else if (next.innerHTML !== live.innerHTML) live.innerHTML = next.innerHTML;
   } catch {
     // Offline, so try again next time.
   }
 };
-setInterval(check, 10000);
+setInterval(check, live.dataset.every * 1000);
 document.addEventListener('visibilitychange', check);
 `;
 

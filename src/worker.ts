@@ -6,6 +6,8 @@ import type { FriendRequest, Link, Links, NintendoApi, Presence, SlackApi, Store
 const MINUTE = 60_000;
 const MAX_BACKOFF = 15 * MINUTE;
 const ALERT_AFTER = 10 * MINUTE;
+const QUICK_FOR = 10 * MINUTE;
+const QUICK_PAUSE = 5 * MINUTE;
 const MISSES_TO_UNLINK = 3;
 const MAX_OFFLINE = 3;
 
@@ -35,6 +37,7 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
   let failures = 0;
   let retryAt = 0;
   let alerted = false;
+  let quickPausedUntil = 0;
   const misses = new Map<string, number>();
   let slackPausedUntil = 0;
   let offline = 0;
@@ -131,25 +134,51 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     // Nintendo's times may be whole seconds.
     const since = Math.floor(link.waitingSince! / 1000) * 1000;
     const request = requests.find((r) => r.nsaId === link.nsaId && r.createdAt >= since);
-    if (!request) return;
+    if (!request) return false;
     accepting.add(request.nsaId);
     await nintendo.accept(request.id);
     connect(link);
+    return true;
+  }
+
+  const waiting = () => store.listLinks().filter((link) => link.state === 'waiting');
+
+  async function acceptAll(keys: Link[]) {
+    let accepted = 0;
+    let failed = false;
+    const requests = await nintendo.listRequests();
+    for (const key of keys) {
+      await lock(key, async () => {
+        const link = store.getLink(key);
+        if (link?.state === 'waiting' && (await acceptRequest(link, requests))) accepted++;
+      }).catch((err) => {
+        failed = true;
+        log('Accepting a request failed', err);
+      });
+    }
+    return { accepted, failed };
+  }
+
+  async function checkRequests() {
+    const start = now();
+    if (failingSince !== null || start < quickPausedUntil) return false;
+    const recent = waiting().filter((link) => start - (link.waitingSince ?? 0) < QUICK_FOR);
+    if (!recent.length) return false;
+    try {
+      const { accepted, failed } = await acceptAll(recent);
+      if (failed) quickPausedUntil = now() + QUICK_PAUSE;
+      return accepted > 0;
+    } catch (err) {
+      log('Friend requests failed', err);
+      quickPausedUntil = now() + QUICK_PAUSE;
+      return false;
+    }
   }
 
   async function handleWaiting(friends: Map<string, Presence>) {
-    const waiting = () => store.listLinks().filter((link) => link.state === 'waiting');
     // Accepted earlier, but the reply got lost.
     for (const link of waiting()) if (accepting.has(link.nsaId!) && friends.has(link.nsaId!)) connect(link);
-    if (!waiting().length) return;
-
-    const requests = await nintendo.listRequests();
-    for (const key of waiting()) {
-      await lock(key, async () => {
-        const link = store.getLink(key);
-        if (link?.state === 'waiting') await acceptRequest(link, requests);
-      }).catch((err) => log('Accepting a request failed', err));
-    }
+    if (waiting().length) await acceptAll(waiting());
   }
 
   async function tick() {
@@ -187,5 +216,5 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     await handleWaiting(friends).catch((err) => log('Friend requests failed', err));
   }
 
-  return { tick, health: () => ({ lastSuccessAt }) };
+  return { tick, checkRequests, health: () => ({ lastSuccessAt }) };
 }
