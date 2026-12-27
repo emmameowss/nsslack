@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SlackRateLimited, SlackTokenRevoked, createSlackApi } from '../src/slack.js';
-import { mayWrite } from '../src/status.js';
+import { isOurs } from '../src/status.js';
 
 const config = { baseUrl: 'https://x.example', slackClientId: 'id', slackClientSecret: 'shh', slackTeamId: 'T1' };
 const SCOPES = 'users.profile:read,users.profile:write';
@@ -40,14 +40,23 @@ describe('sign-in', () => {
 describe('status', () => {
   it('sends seconds and returns what Slack stored', async () => {
     const stored = 'Playing Mario &amp; Luigi:tm:';
-    reply.body = { ok: true, profile: { status_text: stored, status_emoji: ':video_game:' } };
+    reply.body = { ok: true, profile: { status_text: stored, status_emoji: ':video_game:', status_expiration: 1_800_000_000 } };
     const saved = await slack.setStatus('tok', 'Playing Mario & Luigi™', 1_800_000_000_999);
-    expect(saved).toEqual({ text: stored, emoji: ':video_game:' });
+    expect(saved).toEqual({ text: stored, emoji: ':video_game:', expiresAt: 1_800_000_000_000 });
     expect(sent().auth).toBe('Bearer tok');
     expect(JSON.parse(sent().form.get('profile')!)).toEqual({
       status_text: 'Playing Mario & Luigi™', status_emoji: ':video_game:', status_expiration: 1_800_000_000,
     });
-    expect(mayWrite(await slack.getStatus('tok'), saved)).toBe(true);
+    expect(isOurs(await slack.getStatus('tok'), saved)).toBe(true);
+  });
+  it('puts back a status, undoing Slack\'s escaping', async () => {
+    reply.body = { ok: true, profile: { status_text: 'R&amp;D &lt;3 &amp;lt;', status_emoji: ':pizza:', status_expiration: 0 } };
+    const theirs = await slack.getStatus('tok');
+    expect(theirs.expiresAt).toBeNull();
+    await slack.restoreStatus('tok', { ...theirs, expiresAt: 1_800_000_000_000 });
+    expect(JSON.parse(sent().form.get('profile')!)).toEqual({
+      status_text: 'R&D <3 &lt;', status_emoji: ':pizza:', status_expiration: 1_800_000_000,
+    });
   });
   it('clears both fields', async () => {
     await slack.clearStatus('tok');

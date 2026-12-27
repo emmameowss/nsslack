@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SlackRateLimited, SlackTokenRevoked } from '../src/slack.js';
-import { MIN, OURS, world } from './fakes.js';
+import { LUNCH, MIN, OURS, world } from './fakes.js';
 
 let w: ReturnType<typeof world>;
 beforeEach(() => {
@@ -93,17 +93,92 @@ describe('statuses', () => {
     await tick();
     expect(w.statuses.size).toBe(0);
   });
-  it('keeps a manual status and checks every five minutes', async () => {
+  it('overrides their status and puts it back after', async () => {
+    const theirs = { ...LUNCH, expiresAt: w.clock.now + 60 * MIN };
+    w.statuses.set('tok-U1', theirs);
     await tick();
-    w.statuses.set('tok-U1', { text: 'Lunch', emoji: ':pizza:' });
+    expect(statusOf()).toBe('Playing Smash');
     w.play('U1', 'Zelda');
-    w.slack.getStatus.mockClear();
-    await tick(5);
-    expect(w.slack.getStatus).toHaveBeenCalledTimes(1);
-    expect(w.link()?.lastRequested).toBeNull();
+    await tick(8);
+    expect(statusOf()).toBe('Playing Zelda');
+    w.play('U1', null);
+    await w.newWorker().tick();
+    expect(w.statuses.get('tok-U1')).toEqual(theirs);
+    expect(w.link()).toMatchObject({ lastRequested: null, savedText: null });
+  });
+  it('keeps an emoji-only status', async () => {
+    w.statuses.set('tok-U1', { ...LUNCH, text: '' });
+    await tick();
+    w.play('U1', null);
+    await tick();
+    expect(w.statuses.get('tok-U1')).toEqual({ ...LUNCH, text: '' });
+  });
+  it('does not put back a status that ran out', async () => {
+    w.statuses.set('tok-U1', { ...LUNCH, expiresAt: w.clock.now + MIN / 2 });
+    await tick();
+    w.play('U1', null);
+    await tick();
+    expect(w.statuses.size).toBe(0);
+  });
+  it('overrides a status set mid-game, and puts the newest back', async () => {
+    w.statuses.set('tok-U1', LUNCH);
+    await tick();
+    w.statuses.set('tok-U1', { ...LUNCH, text: 'Dinner' });
+    await tick(6);
+    expect(statusOf()).toBe('Playing Smash');
+    w.play('U1', null);
+    await tick();
+    expect(statusOf()).toBe('Dinner');
+  });
+  it('leaves a status set just before the game closed', async () => {
+    w.statuses.set('tok-U1', LUNCH);
+    await tick();
+    w.statuses.set('tok-U1', { ...LUNCH, text: 'Dinner' });
+    w.play('U1', null);
+    await tick();
+    expect(statusOf()).toBe('Dinner');
+  });
+  it('does not save its own status when a reply is lost', async () => {
+    w.statuses.set('tok-U1', LUNCH);
+    w.slack.setStatus.mockImplementationOnce(async (token) => {
+      w.statuses.set(token, { ...OURS, expiresAt: w.clock.now + 10 * MIN });
+      throw new Error('timeout');
+    });
+    await tick();
+    w.play('U1', null);
+    await tick();
+    expect(statusOf()).toBe('Lunch');
+  });
+  it('forgets an old status between games', async () => {
+    w.statuses.set('tok-U1', LUNCH);
+    await tick();
+    w.play('U1', null);
+    await tick();
+    w.statuses.clear();
+    w.play('U1', 'Zelda');
+    await tick();
+    w.play('U1', null);
+    await tick();
+    expect(w.statuses.size).toBe(0);
+  });
+  it('gives it back once ours runs out in an outage', async () => {
+    w.statuses.set('tok-U1', LUNCH);
+    await tick();
+    w.nintendo.listFriends.mockRejectedValue(new Error('down'));
+    await tick(9);
+    expect(statusOf()).toBe('Playing Smash');
     w.statuses.clear();
     await tick();
-    expect(statusOf()).toBe('Playing Zelda');
+    expect(statusOf()).toBe('Lunch');
+  });
+  it('finishes putting it back after a failed pause', async () => {
+    w.statuses.set('tok-U1', LUNCH);
+    await tick();
+    w.slack.getStatus.mockRejectedValueOnce(new Error('down'));
+    await w.links.pause({ teamId: 'T1', userId: 'U1' });
+    await tick();
+    expect(statusOf()).toBe('Lunch');
+    expect(w.link()?.state).toBe('paused');
   });
   it('recognises its own status after a restart', async () => {
     await tick();
@@ -141,6 +216,15 @@ describe('unfriending', () => {
       await tick();
     }
     expect(w.link()?.state).toBe('connected');
+  });
+  it('puts their status back before unlinking, retrying if Slack fails', async () => {
+    w.store.updateLink({ teamId: 'T1', userId: 'U1' }, { savedText: 'Lunch', savedEmoji: ':pizza:' });
+    w.friends.clear();
+    await tick(2);
+    w.slack.getStatus.mockRejectedValueOnce(new Error('down'));
+    await tick(2);
+    expect(statusOf()).toBe('Lunch');
+    expect(w.link()?.state).toBe('new');
   });
   it('unlinks after three', async () => {
     w.friends.clear();

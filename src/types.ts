@@ -33,6 +33,10 @@ export interface Link extends UserKey {
   lastEmoji: string | null;
   /** Epoch ms, like all times here. */
   lastExpiresAt: number | null;
+  /** Their own status, to put back after the game. */
+  savedText: string | null;
+  savedEmoji: string | null;
+  savedExpiresAt: number | null;
 }
 
 export type LinkPatch = Partial<Omit<Link, keyof UserKey>>;
@@ -55,6 +59,8 @@ export interface Store {
 export interface SlackStatus {
   text: string;
   emoji: string;
+  /** Null if it doesn't expire. */
+  expiresAt: number | null;
 }
 
 export interface SlackApi {
@@ -63,6 +69,8 @@ export interface SlackApi {
   getStatus(token: string): Promise<SlackStatus>;
   /** Returns the status as Slack stored it. */
   setStatus(token: string, text: string, expiresAt: number): Promise<SlackStatus>;
+  /** Puts back a status read with getStatus. */
+  restoreStatus(token: string, status: SlackStatus): Promise<void>;
   clearStatus(token: string): Promise<void>;
   revoke(token: string): Promise<void>;
 }
@@ -101,8 +109,8 @@ export interface Links {
   pause(key: UserKey): Promise<void>;
   resume(key: UserKey): Promise<void>;
   disconnect(key: UserKey): Promise<void>;
-  /** Clears our status, never someone's own. Caller holds the lock. */
-  clearOwnStatus(link: Link): Promise<void>;
+  /** Replaces our status with theirs, if they had one. Caller holds the lock. */
+  endStatus(link: Link): Promise<void>;
 }
 
 export interface Worker {

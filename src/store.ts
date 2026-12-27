@@ -15,6 +15,9 @@ const COLUMNS = {
   lastText: 'last_text',
   lastEmoji: 'last_emoji',
   lastExpiresAt: 'last_expires_at',
+  savedText: 'saved_text',
+  savedEmoji: 'saved_emoji',
+  savedExpiresAt: 'saved_expires_at',
 } as const satisfies Record<keyof LinkPatch, string>;
 
 type Row = Record<string, string | number | null>;
@@ -38,6 +41,9 @@ export function openStore(path: string, cipher: Cipher): Store {
       last_text TEXT,
       last_emoji TEXT,
       last_expires_at INTEGER,
+      saved_text TEXT,
+      saved_emoji TEXT,
+      saved_expires_at INTEGER,
       PRIMARY KEY (team_id, user_id)
     ) STRICT;
     CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -56,6 +62,9 @@ export function openStore(path: string, cipher: Cipher): Store {
     lastText: row.last_text as string | null,
     lastEmoji: row.last_emoji as string | null,
     lastExpiresAt: row.last_expires_at as number | null,
+    savedText: row.saved_text as string | null,
+    savedEmoji: row.saved_emoji as string | null,
+    savedExpiresAt: row.saved_expires_at as number | null,
   });
 
   const byKey = db.prepare('SELECT * FROM links WHERE team_id = ? AND user_id = ?');

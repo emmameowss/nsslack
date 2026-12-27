@@ -1,19 +1,18 @@
-import { NO_STATUS, UNLINKED, idOf, waitingExpired, type Exclusive } from './links.js';
+import { UNLINKED, hasStatus, idOf, lastOf, waitingExpired, type Exclusive } from './links.js';
 import { SlackRateLimited, SlackTokenRevoked } from './slack.js';
-import { STATUS_TTL_MS, mayWrite, planUpdate } from './status.js';
+import { STATUS_TTL_MS, isEmpty, isOurs, planUpdate } from './status.js';
 import type { Link, Links, NintendoApi, Presence, SlackApi, Store, Worker } from './types.js';
 
 const MINUTE = 60_000;
 const MAX_BACKOFF = 15 * MINUTE;
 const ALERT_AFTER = 10 * MINUTE;
-const MANUAL_RECHECK = 5 * MINUTE;
 const MISSES_TO_UNLINK = 3;
 
 interface WorkerDeps {
   store: Store;
   slack: SlackApi;
   nintendo: NintendoApi;
-  links: Pick<Links, 'clearOwnStatus'>;
+  links: Pick<Links, 'endStatus'>;
   exclusive: Exclusive;
   alert: (message: string) => Promise<void>;
   now: () => number;
@@ -43,15 +42,19 @@ export function createWorker({ store, slack, nintendo, links, exclusive, alert, 
   }
 
   async function updateStatus(link: Link, presence: Presence) {
-    const plan = planUpdate(presence, { requested: link.lastRequested, expiresAt: link.lastExpiresAt }, now());
+    const plan = planUpdate(presence, {
+      requested: link.lastRequested, expiresAt: link.lastExpiresAt, saved: link.savedText !== null,
+    }, now());
     if (plan.kind === 'none') return;
-    if (plan.kind === 'clear') return links.clearOwnStatus(link);
+    if (plan.kind === 'clear') return links.endStatus(link);
 
-    const last = link.lastText === null ? null : { text: link.lastText, emoji: link.lastEmoji ?? '' };
-    if (!mayWrite(await slack.getStatus(link.slackToken), last)) {
-      store.updateLink(link, NO_STATUS);
-      notBefore.set(idOf(link), now() + MANUAL_RECHECK);
-      return;
+    // Save theirs first, so a crash can't lose it.
+    const current = await slack.getStatus(link.slackToken);
+    const last = lastOf(link);
+    if (!isEmpty(current) && !isOurs(current, last)) {
+      store.updateLink(link, { savedText: current.text, savedEmoji: current.emoji, savedExpiresAt: current.expiresAt });
+    } else if (isEmpty(current) && !last) {
+      store.updateLink(link, { savedText: null, savedEmoji: null, savedExpiresAt: null });
     }
     const expiresAt = now() + STATUS_TTL_MS;
     const stored = await slack.setStatus(link.slackToken, plan.text, expiresAt);
@@ -65,23 +68,18 @@ export function createWorker({ store, slack, nintendo, links, exclusive, alert, 
     const count = (misses.get(id) ?? 0) + 1;
     misses.set(id, count);
     if (count < MISSES_TO_UNLINK) return;
+    await links.endStatus(link);
     misses.delete(id);
-    try {
-      await links.clearOwnStatus(link);
-    } finally {
-      store.updateLink(link, UNLINKED);
-    }
+    store.updateLink(link, UNLINKED);
   }
 
-  async function updateLink(link: Link, friends: Map<string, Presence>) {
+  /** One person's problem shouldn't stop the rest. */
+  async function forLink(link: Link, work: () => Promise<void>) {
     const id = idOf(link);
-    const presence = friends.get(link.nsaId ?? '');
+    if ((notBefore.get(id) ?? 0) > now()) return;
+    notBefore.delete(id);
     try {
-      if (!presence) return await handleMissing(link);
-      misses.delete(id);
-      if (link.state !== 'connected' || (notBefore.get(id) ?? 0) > now()) return;
-      notBefore.delete(id);
-      await updateStatus(link, presence);
+      await work();
     } catch (err) {
       if (err instanceof SlackRateLimited) {
         notBefore.set(id, now() + err.retryAfterMs);
@@ -91,6 +89,22 @@ export function createWorker({ store, slack, nintendo, links, exclusive, alert, 
       } else {
         log('Status update failed', err);
       }
+    }
+  }
+
+  const updateLink = (link: Link, friends: Map<string, Presence>) => forLink(link, async () => {
+    const presence = friends.get(link.nsaId ?? '');
+    if (!presence) return handleMissing(link);
+    misses.delete(idOf(link));
+    if (link.state === 'connected') await updateStatus(link, presence);
+    else if (hasStatus(link)) await links.endStatus(link);
+  });
+
+  /** In an outage ours runs out, so give theirs back. */
+  async function restoreExpired() {
+    for (const link of store.listLinks()) {
+      const expired = link.lastExpiresAt !== null && link.lastExpiresAt <= now();
+      if (expired && link.savedText !== null) await forLink(link, () => links.endStatus(link));
     }
   }
 
@@ -122,7 +136,7 @@ export function createWorker({ store, slack, nintendo, links, exclusive, alert, 
     if (failingSince !== null && !alerted && start - failingSince >= ALERT_AFTER) {
       alerted = await sendAlert("nsslack can't reach Nintendo. Statuses are paused until it's back.");
     }
-    if (start < retryAt) return;
+    if (start < retryAt) return restoreExpired();
 
     for (const link of store.listLinks()) if (waitingExpired(link, start)) store.updateLink(link, UNLINKED);
 
@@ -134,7 +148,7 @@ export function createWorker({ store, slack, nintendo, links, exclusive, alert, 
       failures++;
       failingSince ??= start;
       retryAt = start + Math.min(MINUTE * 2 ** (failures - 1), MAX_BACKOFF);
-      return;
+      return restoreExpired();
     }
     lastSuccessAt = now();
     failures = 0;

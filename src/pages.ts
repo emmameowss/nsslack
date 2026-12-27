@@ -81,7 +81,7 @@ export function signedOutPage(notice?: Html): Html {
         <li>put in your switch friend code</li>
         <li>add the bot as a friend on your switch</li>
       </ol>
-      <p class="mb-0 text-body-secondary small">no nintendo password needed. it won't touch a status you set yourself</p>
+      <p class="mb-0 text-body-secondary small">no nintendo password needed. if you already have a status, you'll get it back when you stop playing</p>
     `)}`;
 }
 
@@ -151,8 +151,7 @@ export function accountPage(link: Link, now: number): Html {
         ? html`<p class="mb-0">paused, so your status won't change</p>`
         : game
           ? html`<p class="fs-5 mb-0 text-break">🎮 ${game}</p>`
-          : html`<p class="mb-2">you're not playing anything. if you are, make sure friends can see your online status in your switch settings</p>
-              <p class="mb-0 small text-body-secondary">it also won't show if you've set your own status</p>`}
+          : html`<p class="mb-0">you're not playing anything. if you are, make sure friends can see your online status in your switch settings</p>`}
     </div>
     <form method="post" action="${paused ? '/resume' : '/pause'}">
       <button class="btn ${paused ? 'btn-primary' : 'btn-outline-primary'} w-100">
@@ -161,7 +160,7 @@ export function accountPage(link: Link, now: number): Html {
     </form>
     <details class="mt-4">
       <summary class="text-danger">disconnect</summary>
-      <p class="mt-2">clears your game status, unfriends the bot and deletes your data</p>
+      <p class="mt-2">takes your game off slack, unfriends the bot and deletes your data</p>
       <form method="post" action="/disconnect">
         <button class="btn btn-danger w-100">disconnect</button>
       </form>

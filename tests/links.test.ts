@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MIN, OURS, key, world } from './fakes.js';
+import { LUNCH, MIN, OURS, key, world } from './fakes.js';
 
 const CODE = 'SW-1111-2222-3333';
 const U1 = key('U1');
@@ -75,17 +75,18 @@ describe('cancel, pause and resume', () => {
     await w.links.resume(U1);
     expect(w.link()?.state).toBe('connected');
   });
-  it('leaves their own status alone', async () => {
-    w.add('U1', mine);
-    w.statuses.set('tok-U1', { text: 'Lunch', emoji: ':pizza:' });
+  it('puts their old status back on pause', async () => {
+    w.add('U1', { ...mine, savedText: 'Lunch', savedEmoji: ':pizza:' });
+    w.statuses.set('tok-U1', OURS);
     await w.links.pause(U1);
-    expect(w.statuses.get('tok-U1')?.text).toBe('Lunch');
+    expect(w.statuses.get('tok-U1')).toEqual(LUNCH);
+    expect(w.link()?.savedText).toBeNull();
   });
-  it('pauses even if Slack is down', async () => {
-    w.add('U1', mine);
+  it('pauses even if Slack is down, and keeps what to put back', async () => {
+    w.add('U1', { ...mine, savedText: 'Lunch', savedEmoji: ':pizza:' });
     w.slack.getStatus.mockRejectedValue(new Error('down'));
     await w.links.pause(U1);
-    expect(w.link()?.state).toBe('paused');
+    expect(w.link()).toMatchObject({ state: 'paused', savedText: 'Lunch' });
   });
 });
 

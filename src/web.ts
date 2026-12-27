@@ -23,7 +23,7 @@ export interface WebDeps {
   store: Pick<Store, 'getLink' | 'saveSignIn'>;
   slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
-  links: Omit<Links, 'clearOwnStatus'>;
+  links: Omit<Links, 'endStatus'>;
   worker: Pick<Worker, 'health'>;
   now?: () => number;
 }

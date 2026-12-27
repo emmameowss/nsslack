@@ -1,11 +1,14 @@
 import { normalizeFriendCode } from './nintendo.js';
-import { mayWrite } from './status.js';
-import type { Link, LinkPatch, Links, NintendoApi, NintendoUser, SlackApi, Store, UserKey } from './types.js';
+import { isEmpty, isOurs } from './status.js';
+import type { Link, LinkPatch, Links, NintendoApi, NintendoUser, SlackApi, SlackStatus, Store, UserKey } from './types.js';
 
 export const WAITING_MS = 24 * 60 * 60_000;
 const LOOKUP_MS = 10 * 60_000;
 
-export const NO_STATUS = { lastRequested: null, lastText: null, lastEmoji: null, lastExpiresAt: null } satisfies LinkPatch;
+export const NO_STATUS = {
+  lastRequested: null, lastText: null, lastEmoji: null, lastExpiresAt: null,
+  savedText: null, savedEmoji: null, savedExpiresAt: null,
+} satisfies LinkPatch;
 export const UNLINKED = {
   ...NO_STATUS, state: 'new', nsaId: null, nickname: null, codeLast4: null, waitingSince: null,
 } satisfies LinkPatch;
@@ -13,6 +16,13 @@ export const UNLINKED = {
 export const idOf = ({ teamId, userId }: UserKey) => `${teamId}.${userId}`;
 export const waitingExpired = (link: Link, now: number) =>
   link.state === 'waiting' && now - (link.waitingSince ?? 0) >= WAITING_MS;
+
+export const lastOf = (link: Link) =>
+  link.lastText === null ? null : { text: link.lastText, emoji: link.lastEmoji ?? '' };
+export const savedOf = (link: Link): SlackStatus | null =>
+  link.savedText === null ? null : { text: link.savedText, emoji: link.savedEmoji ?? '', expiresAt: link.savedExpiresAt };
+/** Something to clear or put back. */
+export const hasStatus = (link: Link) => link.lastText !== null || link.savedText !== null;
 
 export type Exclusive = <T>(work: () => Promise<T>) => Promise<T>;
 
@@ -45,11 +55,14 @@ export function createLinks({ store, slack, nintendo, exclusive, now }: LinksDep
     return false;
   }
 
-  async function clearOwnStatus(link: Link) {
-    if (link.lastText === null) return;
+  async function endStatus(link: Link) {
+    if (!hasStatus(link)) return;
     const current = await slack.getStatus(link.slackToken);
-    const last = { text: link.lastText, emoji: link.lastEmoji ?? '' };
-    if ((current.text || current.emoji) && mayWrite(current, last)) await slack.clearStatus(link.slackToken);
+    if (isEmpty(current) || isOurs(current, lastOf(link))) {
+      const saved = savedOf(link);
+      if (saved && (saved.expiresAt ?? Infinity) > now()) await slack.restoreStatus(link.slackToken, saved);
+      else if (!isEmpty(current)) await slack.clearStatus(link.slackToken);
+    }
     store.updateLink(link, NO_STATUS);
   }
 
@@ -62,7 +75,7 @@ export function createLinks({ store, slack, nintendo, exclusive, now }: LinksDep
   };
 
   return {
-    clearOwnStatus,
+    endStatus,
 
     async lookup(key, input) {
       const code = normalizeFriendCode(input);
@@ -96,8 +109,8 @@ export function createLinks({ store, slack, nintendo, exclusive, now }: LinksDep
     pause: (key) => exclusive(async () => {
       const link = store.getLink(key);
       if (link?.state !== 'connected') return;
-      await attempt(() => clearOwnStatus(link));
-      store.updateLink(key, { ...NO_STATUS, state: 'paused' });
+      await attempt(() => endStatus(link));
+      store.updateLink(key, { state: 'paused' });
     }),
 
     resume: (key) => exclusive(async () => {
@@ -107,7 +120,7 @@ export function createLinks({ store, slack, nintendo, exclusive, now }: LinksDep
     disconnect: (key) => exclusive(async () => {
       const link = store.getLink(key);
       if (!link) return;
-      await attempt(() => clearOwnStatus(link));
+      await attempt(() => endStatus(link));
       await attempt(() => slack.revoke(link.slackToken));
       const { nsaId } = link;
       if (nsaId && link.state !== 'waiting') await attempt(() => nintendo.removeFriend(nsaId));

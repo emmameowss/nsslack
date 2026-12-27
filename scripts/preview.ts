@@ -15,7 +15,7 @@ const patch = (p: Partial<Link>) => {
 };
 const reset = { state: 'new', nickname: null, codeLast4: null } as const;
 
-const links: Omit<Links, 'clearOwnStatus'> = {
+const links: Omit<Links, 'endStatus'> = {
   async lookup(_key, code) {
     const digits = code.replace(/\D/g, '');
     if (digits.length !== 12) return { ok: false, reason: 'invalid' };
@@ -53,7 +53,7 @@ const app = createWeb({
   store: {
     getLink: () => link,
     saveSignIn: () => {
-      link ??= { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, lastRequested: null, lastExpiresAt: null };
+      link ??= { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastExpiresAt: null };
     },
   },
   slack: {
