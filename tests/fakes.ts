@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { vi } from 'vitest';
 import { createCipher } from '../src/crypto.js';
-import { createExclusive, createLinks } from '../src/links.js';
+import { createLinks, createLock } from '../src/links.js';
 import { openStore } from '../src/store.js';
 import type { FriendRequest, LinkPatch, NintendoApi, Presence, SlackApi, SlackStatus } from '../src/types.js';
 import { createWorker } from '../src/worker.js';
@@ -45,9 +45,9 @@ export function world() {
   };
   const alert = vi.fn(async (_message: string) => {});
   const now = () => clock.now;
-  const exclusive = createExclusive();
-  const links = createLinks({ store, slack, nintendo, exclusive, now });
-  const newWorker = () => createWorker({ store, slack, nintendo, links, exclusive, alert, now });
+  const lock = createLock();
+  const links = createLinks({ store, slack, nintendo, lock, now });
+  const newWorker = () => createWorker({ store, slack, nintendo, links, lock, alert, now });
 
   return {
     clock, statuses, friends, requests, store, slack, nintendo, alert, links, newWorker,

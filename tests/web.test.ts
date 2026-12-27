@@ -233,6 +233,14 @@ describe('linking', () => {
     expect(await waiting.text()).toContain("nintendo's down or something");
   });
 
+  it('does not hang when Nintendo is slow', async () => {
+    t.nintendo.botFriendCode.mockReturnValue(new Promise(() => {}));
+    const cookie = cookieOf(await signIn({ state: 'waiting' }));
+    expect(await (await get(cookie)).text()).toContain("nintendo's down or something");
+    await get(cookie);
+    expect(t.nintendo.botFriendCode).toHaveBeenCalledTimes(1);
+  }, 10_000);
+
   it('does not look up a new code for someone already linked', async () => {
     const cookie = cookieOf(await signIn({ state: 'connected' }));
     expect((await post(cookie, '/link/lookup', { code: '1' })).headers.get('location')).toBe('/');

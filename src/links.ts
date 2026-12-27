@@ -24,14 +24,18 @@ export const savedOf = (link: Link): SlackStatus | null =>
 /** Something to clear or put back. */
 export const hasStatus = (link: Link) => link.lastText !== null || link.savedText !== null;
 
-export type Exclusive = <T>(work: () => Promise<T>) => Promise<T>;
+export type Lock = <T>(key: UserKey, work: () => Promise<T>) => Promise<T>;
 
-/** Runs work one at a time. */
-export function createExclusive(): Exclusive {
-  let last: Promise<unknown> = Promise.resolve();
-  return (work) => {
-    const run = last.then(work);
-    last = run.catch(() => {});
+/** Runs work for the same person one at a time. */
+export function createLock(): Lock {
+  const last = new Map<string, Promise<unknown>>();
+  return (key, work) => {
+    const id = idOf(key);
+    const run = (last.get(id) ?? Promise.resolve()).then(work);
+    const done = run.catch(() => {}).then(() => {
+      if (last.get(id) === done) last.delete(id);
+    });
+    last.set(id, done);
     return run;
   };
 }
@@ -40,11 +44,11 @@ interface LinksDeps {
   store: Store;
   slack: SlackApi;
   nintendo: NintendoApi;
-  exclusive: Exclusive;
+  lock: Lock;
   now: () => number;
 }
 
-export function createLinks({ store, slack, nintendo, exclusive, now }: LinksDeps): Links {
+export function createLinks({ store, slack, nintendo, lock, now }: LinksDeps): Links {
   const pending = new Map<string, { user: NintendoUser; codeLast4: string; at: number }>();
 
   function claimedByOther(key: UserKey, nsaId: string): boolean {
@@ -87,9 +91,11 @@ export function createLinks({ store, slack, nintendo, exclusive, now }: LinksDep
       return { ok: true, user };
     },
 
-    confirm: (key) => exclusive(async () => {
+    confirm: (key) => lock(key, async () => {
+      const state = store.getLink(key)?.state;
+      if (state === 'waiting') return 'ok';
       const found = pending.get(idOf(key));
-      if (!found || now() - found.at > LOOKUP_MS || store.getLink(key)?.state !== 'new') return 'expired';
+      if (!found || now() - found.at > LOOKUP_MS || state !== 'new') return 'expired';
       const { nsaId, nickname } = found.user;
       if (claimedByOther(key, nsaId)) return 'claimed';
 
@@ -97,27 +103,29 @@ export function createLinks({ store, slack, nintendo, exclusive, now }: LinksDep
       const friends = await nintendo.listFriends();
       if (friends.some((f) => f.nsaId === nsaId)) await nintendo.removeFriend(nsaId);
 
+      // Someone else may have confirmed meanwhile.
+      if (claimedByOther(key, nsaId)) return 'claimed';
       store.updateLink(key, { state: 'waiting', nsaId, nickname, codeLast4: found.codeLast4, waitingSince: now() });
       pending.delete(idOf(key));
       return 'ok';
     }),
 
-    cancel: (key) => exclusive(async () => {
+    cancel: (key) => lock(key, async () => {
       if (store.getLink(key)?.state === 'waiting') store.updateLink(key, UNLINKED);
     }),
 
-    pause: (key) => exclusive(async () => {
+    pause: (key) => lock(key, async () => {
       const link = store.getLink(key);
       if (link?.state !== 'connected') return;
       await attempt(() => endStatus(link));
       store.updateLink(key, { state: 'paused' });
     }),
 
-    resume: (key) => exclusive(async () => {
+    resume: (key) => lock(key, async () => {
       if (store.getLink(key)?.state === 'paused') store.updateLink(key, { state: 'connected' });
     }),
 
-    disconnect: (key) => exclusive(async () => {
+    disconnect: (key) => lock(key, async () => {
       const link = store.getLink(key);
       if (!link) return;
       await attempt(() => endStatus(link));

@@ -55,6 +55,14 @@ describe('store', () => {
     store.setSecret('botAuth', null);
     expect(store.getSecret('botAuth')).toBeNull();
   });
+  it('refuses the wrong key without touching the data', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'nsslack-')), 'db.sqlite');
+    const store = openStore(path, cipher);
+    store.saveSignIn(A, 'x');
+    store.close();
+    expect(() => openStore(path, createCipher(randomBytes(32)))).toThrow("ENCRYPTION_KEY doesn't match");
+    expect(openStore(path, cipher).getLink(A)?.slackToken).toBe('x');
+  });
   it('stores no plain-text tokens and can be backed up', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nsslack-'));
     const store = openStore(join(dir, 'db.sqlite'), cipher);

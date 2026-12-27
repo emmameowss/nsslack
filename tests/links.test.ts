@@ -24,6 +24,16 @@ describe('lookup and confirm', () => {
     expect(await w.links.confirm(U1)).toBe('ok');
     expect(w.link()).toMatchObject({ state: 'waiting', nsaId: 'n-U1', nickname: 'Robin', codeLast4: '3333', waitingSince: w.clock.now });
   });
+  it('copes with a double click', async () => {
+    await w.links.lookup(U1, CODE);
+    expect(await Promise.all([w.links.confirm(U1), w.links.confirm(U1)])).toEqual(['ok', 'ok']);
+  });
+  it('lets only one of two people confirm the same account', async () => {
+    w.store.saveSignIn(key('U2'), 'tok-U2');
+    await w.links.lookup(U1, CODE);
+    await w.links.lookup(key('U2'), CODE);
+    expect((await Promise.all([w.links.confirm(U1), w.links.confirm(key('U2'))])).sort()).toEqual(['claimed', 'ok']);
+  });
   it('forgets a lookup after ten minutes', async () => {
     expect(await w.links.confirm(U1)).toBe('expired');
     await w.links.lookup(U1, CODE);

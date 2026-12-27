@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { html } from 'hono/html';
@@ -14,6 +15,7 @@ const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const STATE_SECONDS = 10 * 60;
 const MAX_LOOKUPS = 10;
 const LOOKUP_WINDOW = 60 * MINUTE;
+const BOT_CODE_WAIT = 3000;
 const UNHEALTHY_AFTER = 20 * MINUTE;
 
 const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax', prefix: 'host' } as const;
@@ -59,12 +61,13 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     return allowed;
   }
 
-  const getBotCode = async () => {
-    try {
-      return (botCode ??= await nintendo.botFriendCode());
-    } catch {
-      return null;
-    }
+  let fetching: Promise<string | null> | null = null;
+  const getBotCode = () => {
+    if (botCode) return botCode;
+    fetching ??= nintendo.botFriendCode()
+      .then((code) => (botCode = code), () => null)
+      .finally(() => (fetching = null));
+    return Promise.race([fetching, sleep(BOT_CODE_WAIT, null, { ref: false })]);
   };
 
   app.use(secureHeaders({

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { createCipher } from './crypto.js';
-import { createExclusive, createLinks } from './links.js';
+import { createLinks, createLock } from './links.js';
 import { createNintendoApi } from './nintendo.js';
 import { createSlackApi } from './slack.js';
 import { openStore } from './store.js';
@@ -49,11 +49,11 @@ export async function startServer(config: Config, overrides: Overrides = {}) {
   const store = openStore(config.dbPath, createCipher(config.encryptionKey));
   const slack = overrides.slack ?? createSlackApi(config);
   const nintendo = overrides.nintendo ?? createNintendoApi(store);
-  const exclusive = createExclusive();
+  const lock = createLock();
   const now = Date.now;
-  const links = createLinks({ store, slack, nintendo, exclusive, now });
+  const links = createLinks({ store, slack, nintendo, lock, now });
   const worker = createWorker({
-    store, slack, nintendo, links, exclusive, now, alert: (message) => sendAlert(config.alertWebhookUrl, message),
+    store, slack, nintendo, links, lock, now, alert: (message) => sendAlert(config.alertWebhookUrl, message),
   });
 
   const http = serve({ fetch: createWeb({ config, store, slack, nintendo, links, worker }).fetch, port: config.port });

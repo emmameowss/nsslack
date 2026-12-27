@@ -49,6 +49,18 @@ export function openStore(path: string, cipher: Cipher): Store {
     CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
   `);
 
+  const check = db.prepare("SELECT value FROM secrets WHERE name = 'keyCheck'").get() as Row | undefined;
+  if (check) {
+    try {
+      cipher.decrypt(check.value as string);
+    } catch {
+      db.close();
+      throw new Error("ENCRYPTION_KEY doesn't match this database. Put the old key back, or move the database away to start over.");
+    }
+  } else {
+    db.prepare("INSERT INTO secrets (name, value) VALUES ('keyCheck', ?)").run(cipher.encrypt('ok'));
+  }
+
   const toLink = (row: Row): Link => ({
     teamId: row.team_id as string,
     userId: row.user_id as string,

@@ -68,9 +68,9 @@ describe('client', () => {
     expect(await client.onTokenExpired!()).toEqual({ login: 2 });
     expect(JSON.parse(store.getSecret('botAuth')!)).toEqual({ login: 2 });
   });
-  it('drops a login Nintendo rejects', async () => {
+  it.each([9403, 9427])('drops a login Nintendo rejects with %i', async (status) => {
     const nintendo = api();
-    client.getFriendList.mockRejectedValueOnce(error(9403));
+    client.getFriendList.mockRejectedValueOnce(error(status));
     await expect(nintendo.listFriends()).rejects.toThrow();
     expect(store.getSecret('botAuth')).toBeNull();
     await nintendo.listFriends();
@@ -84,7 +84,7 @@ describe('client', () => {
   });
   it('says how to sign in', async () => {
     store.setSecret('botSession', null);
-    await expect(api().listFriends()).rejects.toThrow('Bot is not signed in. Run npm run bot:login');
+    await expect(api().listFriends()).rejects.toMatchObject({ name: 'BotNotSignedIn' });
   });
   it('maps results', async () => {
     const nintendo = api();

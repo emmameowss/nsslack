@@ -23,9 +23,15 @@ interface RawPresence {
 }
 
 const NOT_FOUND = new Set<unknown>([CoralStatus.USER_NOT_FOUND, CoralStatus.RESOURCE_NOT_FOUND]);
-const BAD_LOGIN = new Set<unknown>([CoralStatus.INVALID_TOKEN, CoralStatus.TOKEN_EXPIRED, CoralStatus.UNAUTHORISED]);
+const BAD_LOGIN = new Set<unknown>([CoralStatus.INVALID_TOKEN, CoralStatus.TOKEN_EXPIRED, CoralStatus.UNAUTHORISED, CoralStatus.UPGRADE_REQUIRED]);
+
+export class BotNotSignedIn extends Error {
+  override name = 'BotNotSignedIn';
+}
 
 export function configureNxapi(clientId: string) {
+  // Otherwise one failed config download lasts until a restart.
+  process.env.NXAPI_REMOTE_CONFIG_FALLBACK ??= '1';
   addUserAgent('nsslack/0.0.0');
   setClientAuthentication({ id: clientId, scope: 'ca:gf ca:er ca:dr' });
 }
@@ -50,7 +56,7 @@ export function createNintendoApi(store: Store, coral: CoralFactory = CoralApi):
 
   async function login(): Promise<CoralAuthData> {
     const session = store.getSecret('botSession');
-    if (!session) throw new Error('Bot is not signed in. Run npm run bot:login');
+    if (!session) throw new BotNotSignedIn('Bot is not signed in. Run npm run bot:login');
     const auth = await coral.loginWithSessionToken(session);
     store.setSecret('botAuth', JSON.stringify(auth));
     return auth;

@@ -1,34 +1,44 @@
-import { UNLINKED, hasStatus, idOf, lastOf, waitingExpired, type Exclusive } from './links.js';
+import { UNLINKED, hasStatus, idOf, lastOf, waitingExpired, type Lock } from './links.js';
 import { SlackRateLimited, SlackTokenRevoked } from './slack.js';
 import { STATUS_TTL_MS, isEmpty, isOurs, planUpdate } from './status.js';
-import type { Link, Links, NintendoApi, Presence, SlackApi, Store, Worker } from './types.js';
+import type { FriendRequest, Link, Links, NintendoApi, Presence, SlackApi, Store, Worker } from './types.js';
 
 const MINUTE = 60_000;
 const MAX_BACKOFF = 15 * MINUTE;
 const ALERT_AFTER = 10 * MINUTE;
 const MISSES_TO_UNLINK = 3;
+const MAX_OFFLINE = 3;
 
 interface WorkerDeps {
   store: Store;
   slack: SlackApi;
   nintendo: NintendoApi;
   links: Pick<Links, 'endStatus'>;
-  exclusive: Exclusive;
+  lock: Lock;
   alert: (message: string) => Promise<void>;
   now: () => number;
 }
 
-// Names only: messages can include personal details.
-const log = (what: string, err: unknown) => console.error(`${what}:`, err instanceof Error ? err.name : 'unknown');
+// Name and status only: messages can include personal details.
+function reasonOf(err: unknown): string {
+  if (!(err instanceof Error)) return 'unknown';
+  const { status } = err as { status?: unknown };
+  return typeof status === 'number' ? `${err.name} ${status}` : err.name;
+}
+const log = (what: string, err: unknown) => console.error(`${what}:`, reasonOf(err));
 
-export function createWorker({ store, slack, nintendo, links, exclusive, alert, now }: WorkerDeps): Worker {
+const isOffline = (err: unknown) => err instanceof TypeError || (err as Error | null)?.name === 'TimeoutError';
+
+export function createWorker({ store, slack, nintendo, links, lock, alert, now }: WorkerDeps): Worker {
   let lastSuccessAt: number | null = null;
   let failingSince: number | null = null;
   let failures = 0;
   let retryAt = 0;
   let alerted = false;
   const misses = new Map<string, number>();
-  const notBefore = new Map<string, number>();
+  let slackPausedUntil = 0;
+  let offline = 0;
+  let reason = '';
   const accepting = new Set<string>();
 
   async function sendAlert(message: string): Promise<boolean> {
@@ -73,26 +83,30 @@ export function createWorker({ store, slack, nintendo, links, exclusive, alert, 
     store.updateLink(link, UNLINKED);
   }
 
-  /** One person's problem shouldn't stop the rest. */
-  async function forLink(link: Link, work: () => Promise<void>) {
-    const id = idOf(link);
-    if ((notBefore.get(id) ?? 0) > now()) return;
-    notBefore.delete(id);
+  /** One person's problem shouldn't stop the rest. Work gets their latest link. */
+  const forLink = (key: Link, work: (link: Link) => Promise<void>) => lock(key, async () => {
+    const link = store.getLink(key);
+    if (!link || slackPausedUntil > now() || offline >= MAX_OFFLINE) return;
     try {
-      await work();
+      await work(link);
+      offline = 0;
     } catch (err) {
       if (err instanceof SlackRateLimited) {
-        notBefore.set(id, now() + err.retryAfterMs);
+        slackPausedUntil = now() + err.retryAfterMs;
       } else if (err instanceof SlackTokenRevoked) {
+        // They may have just signed in again.
+        if (store.getLink(link)?.slackToken !== link.slackToken) return;
         store.deleteLink(link);
         if (link.nsaId) await nintendo.removeFriend(link.nsaId).catch((e) => log('Unfriend failed', e));
       } else {
+        if (isOffline(err)) offline++;
         log('Status update failed', err);
       }
     }
-  }
+  });
 
-  const updateLink = (link: Link, friends: Map<string, Presence>) => forLink(link, async () => {
+  const updateLink = (key: Link, friends: Map<string, Presence>) => forLink(key, async (link) => {
+    if (link.state !== 'connected' && link.state !== 'paused') return;
     const presence = friends.get(link.nsaId ?? '');
     if (!presence) return handleMissing(link);
     misses.delete(idOf(link));
@@ -104,37 +118,47 @@ export function createWorker({ store, slack, nintendo, links, exclusive, alert, 
   async function restoreExpired() {
     for (const link of store.listLinks()) {
       const expired = link.lastExpiresAt !== null && link.lastExpiresAt <= now();
-      if (expired && link.savedText !== null) await forLink(link, () => links.endStatus(link));
+      if (expired && link.savedText !== null) await forLink(link, links.endStatus);
     }
   }
 
-  const connect = (link: Link) => {
+  function connect(link: Link) {
     accepting.delete(link.nsaId!);
-    store.updateLink(link, { state: 'connected', waitingSince: null });
-  };
+    if (store.getLink(link)?.nsaId === link.nsaId) store.updateLink(link, { state: 'connected', waitingSince: null });
+  }
 
-  async function acceptRequests(waiting: Link[]) {
-    if (!waiting.length) return;
-    try {
-      const requests = await nintendo.listRequests();
-      for (const link of waiting) {
-        // Nintendo's times may be whole seconds.
-        const since = Math.floor(link.waitingSince! / 1000) * 1000;
-        const request = requests.find((r) => r.nsaId === link.nsaId && r.createdAt >= since);
-        if (!request) continue;
-        accepting.add(request.nsaId);
-        await nintendo.accept(request.id);
-        connect(link);
-      }
-    } catch (err) {
-      log('Friend requests failed', err);
+  async function acceptRequest(link: Link, requests: FriendRequest[]) {
+    // Nintendo's times may be whole seconds.
+    const since = Math.floor(link.waitingSince! / 1000) * 1000;
+    const request = requests.find((r) => r.nsaId === link.nsaId && r.createdAt >= since);
+    if (!request) return;
+    accepting.add(request.nsaId);
+    await nintendo.accept(request.id);
+    connect(link);
+  }
+
+  async function handleWaiting(friends: Map<string, Presence>) {
+    const waiting = () => store.listLinks().filter((link) => link.state === 'waiting');
+    // Accepted earlier, but the reply got lost.
+    for (const link of waiting()) if (accepting.has(link.nsaId!) && friends.has(link.nsaId!)) connect(link);
+    if (!waiting().length) return;
+
+    const requests = await nintendo.listRequests();
+    for (const key of waiting()) {
+      await lock(key, async () => {
+        const link = store.getLink(key);
+        if (link?.state === 'waiting') await acceptRequest(link, requests);
+      }).catch((err) => log('Accepting a request failed', err));
     }
   }
 
   async function tick() {
     const start = now();
+    offline = 0;
     if (failingSince !== null && !alerted && start - failingSince >= ALERT_AFTER) {
-      alerted = await sendAlert("nsslack can't reach Nintendo. Statuses are paused until it's back.");
+      alerted = await sendAlert(
+        `nsslack can't reach Nintendo (${reason}). Statuses are paused. If Nintendo is up, restart it or run bot:login.`,
+      );
     }
     if (start < retryAt) return restoreExpired();
 
@@ -145,6 +169,7 @@ export function createWorker({ store, slack, nintendo, links, exclusive, alert, 
       friends = new Map((await nintendo.listFriends()).map((f) => [f.nsaId, f.presence]));
     } catch (err) {
       log('Nintendo check failed', err);
+      reason = reasonOf(err);
       failures++;
       failingSince ??= start;
       retryAt = start + Math.min(MINUTE * 2 ** (failures - 1), MAX_BACKOFF);
@@ -158,14 +183,9 @@ export function createWorker({ store, slack, nintendo, links, exclusive, alert, 
       alerted = false;
     }
 
-    const all = store.listLinks();
-    for (const link of all) if (link.state === 'connected' || link.state === 'paused') await updateLink(link, friends);
-
-    const waiting = all.filter((link) => link.state === 'waiting');
-    // Accepted earlier, but the reply got lost.
-    for (const link of waiting) if (accepting.has(link.nsaId!) && friends.has(link.nsaId!)) connect(link);
-    await acceptRequests(waiting.filter((link) => store.getLink(link)?.state === 'waiting'));
+    for (const link of store.listLinks()) await updateLink(link, friends);
+    await handleWaiting(friends).catch((err) => log('Friend requests failed', err));
   }
 
-  return { tick: () => exclusive(tick), health: () => ({ lastSuccessAt }) };
+  return { tick, health: () => ({ lastSuccessAt }) };
 }

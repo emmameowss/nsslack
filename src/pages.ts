@@ -65,7 +65,7 @@ export const messages = {
 
 export const notices: Record<string, Html> = {
   declined: html`you cancelled the slack sign in`,
-  disconnected: html`disconnected, and your data's deleted`,
+  disconnected: html`disconnected, and your data's deleted. old backups are gone within a week`,
 };
 
 export function signedOutPage(notice?: Html): Html {

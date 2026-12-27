@@ -58,6 +58,14 @@ describe('friend requests', () => {
     await tick();
     expect(w.link()).toMatchObject({ state: 'new', nsaId: null, nickname: null });
   });
+  it('moves on when one request keeps failing', async () => {
+    for (const user of ['U1', 'U2']) w.add(user, { state: 'waiting', waitingSince: w.clock.now });
+    w.requests.push({ id: 'r1', nsaId: 'n-U1', createdAt: w.clock.now }, { id: 'r2', nsaId: 'n-U2', createdAt: w.clock.now });
+    w.nintendo.accept.mockRejectedValueOnce(new Error('their list is full'));
+    await tick();
+    expect(w.link('U1')?.state).toBe('waiting');
+    expect(w.link('U2')?.state).toBe('connected');
+  });
   it('still updates games if requests fail', async () => {
     w.add('U1');
     w.play('U1', 'Smash');
@@ -248,13 +256,30 @@ describe('problems with one person', () => {
     expect(w.friends.has('n-U1')).toBe(false);
     expect(statusOf('U2')).toBe(OURS.text);
   });
-  it('waits when rate limited', async () => {
+  it('stops for everyone when rate limited', async () => {
     w.slack.getStatus.mockRejectedValueOnce(new SlackRateLimited(150_000));
     await tick(3);
-    expect(statusOf('U1')).toBeUndefined();
-    expect(statusOf('U2')).toBe(OURS.text);
+    expect(w.slack.getStatus).toHaveBeenCalledTimes(1);
     await tick();
     expect(statusOf('U1')).toBe(OURS.text);
+    expect(statusOf('U2')).toBe(OURS.text);
+  });
+  it('keeps a new sign-in made while the old token failed', async () => {
+    w.slack.getStatus.mockImplementationOnce(async () => {
+      w.store.saveSignIn({ teamId: 'T1', userId: 'U1' }, 'tok-new');
+      throw new SlackTokenRevoked();
+    });
+    await tick();
+    expect(w.link('U1')).toMatchObject({ state: 'connected', slackToken: 'tok-new' });
+  });
+  it('gives up for the minute after three timeouts', async () => {
+    for (const user of ['U3', 'U4', 'U5']) {
+      w.add(user);
+      w.play(user, 'Smash');
+    }
+    w.slack.getStatus.mockRejectedValue(new DOMException('', 'TimeoutError'));
+    await tick();
+    expect(w.slack.getStatus).toHaveBeenCalledTimes(3);
   });
   it('carries on after any other error, without logging details', async () => {
     w.slack.getStatus.mockRejectedValueOnce(new Error('tok-U1 Smash'));
@@ -264,7 +289,32 @@ describe('problems with one person', () => {
   });
 });
 
+describe('slow checks', () => {
+  it('do not block buttons, and respect what changed meanwhile', async () => {
+    w.add('U1');
+    w.play('U1', 'Smash');
+    let finish = () => {};
+    w.nintendo.listFriends.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve([{ nsaId: 'n-U1', presence: { playing: true, game: 'Smash' } }]);
+    }));
+    const ticking = w.worker.tick();
+    await w.links.pause({ teamId: 'T1', userId: 'U1' });
+    expect(w.link()?.state).toBe('paused');
+    finish();
+    await ticking;
+    expect(w.slack.setStatus).not.toHaveBeenCalled();
+  });
+});
+
 describe('when Nintendo is down', () => {
+  it('logs and alerts a safe reason', async () => {
+    w.nintendo.listFriends.mockRejectedValue(Object.assign(new Error('secret'), { status: 9427 }));
+    await tick(11);
+    expect(w.alert.mock.calls[0]![0]).toContain('9427');
+    const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
+    expect(logged).toContain('9427');
+    expect(logged).not.toContain('secret');
+  });
   it('backs off 1, 2, 4, 8 then 15 minutes and leaves Slack alone', async () => {
     w.add('U1', { lastRequested: OURS.text, lastText: OURS.text, lastEmoji: OURS.emoji, lastExpiresAt: 1 });
     w.nintendo.listFriends.mockRejectedValue(new Error('down'));
