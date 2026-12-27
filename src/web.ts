@@ -78,6 +78,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
       styleSrc: ["'self'"],
       fontSrc: ["'self'"],
       scriptSrc: ["'self'"],
+      connectSrc: ["'self'"],
       imgSrc: ["'self'", 'data:'],
       formAction: ["'self'"],
       baseUri: ["'none'"],

@@ -6,6 +6,7 @@ export type Html = ReturnType<typeof html>;
 
 const themeUrl = assetUrl('theme.js');
 const codeUrl = assetUrl('code.js');
+const liveUrl = assetUrl('live.js');
 const bootstrapUrl = assetUrl('bootstrap.css');
 const appUrl = assetUrl('app.css');
 
@@ -140,6 +141,7 @@ export function accountPage(link: Link, now: number): Html {
   const game = !paused && link.lastRequested && (link.lastExpiresAt ?? 0) > now ? link.lastRequested : null;
 
   return card(html`
+    <div id="live">
     <div class="d-flex justify-content-between align-items-start gap-3">
       <div>
         <h1 class="h4 mb-0 text-break">${link.nickname ?? 'your switch'}</h1>
@@ -160,13 +162,15 @@ export function accountPage(link: Link, now: number): Html {
         ${paused ? icon('play-fill') : icon('pause-fill')} ${paused ? 'resume' : 'pause'}
       </button>
     </form>
+    </div>
     <details class="mt-4">
       <summary class="text-danger">disconnect</summary>
       <p class="mt-2">takes your game off slack, unfriends the bot and deletes your data</p>
       <form method="post" action="/disconnect">
         <button class="btn btn-danger w-100">disconnect</button>
       </form>
-    </details>`);
+    </details>
+    <script src="${liveUrl}"></script>`);
 }
 
 export function errorPage(title: string, message: Html): Html {

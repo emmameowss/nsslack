@@ -146,6 +146,14 @@ describe('pages', () => {
     expect(body).toContain('action="/link/confirm"');
   });
 
+  it('keeps the account page up to date', async () => {
+    const res = await get(cookieOf(await signIn({ state: 'connected' })));
+    expect(res.headers.get('content-security-policy')).toContain("connect-src 'self'");
+    const body = await res.text();
+    expect(body).toContain('id="live"');
+    expect(body).toContain('/assets/live.js');
+  });
+
   it('shows the bot code while waiting, and refreshes', async () => {
     const body = await (await get(cookieOf(await signIn({ state: 'waiting' })))).text();
     expect(body).toContain('SW-1234-5678-9012');

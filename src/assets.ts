@@ -120,11 +120,31 @@ input.addEventListener('input', () => {
 });
 `;
 
+// Updates the account page without a full reload.
+const liveJs = `
+const live = document.getElementById('live');
+const check = async () => {
+  if (document.hidden) return;
+  try {
+    const res = await fetch('/');
+    if (!res.ok) return;
+    const next = new DOMParser().parseFromString(await res.text(), 'text/html').getElementById('live');
+    if (!next) location.reload();
+    else if (next.innerHTML !== live.innerHTML) live.innerHTML = next.innerHTML;
+  } catch {
+    // Offline, so try again next time.
+  }
+};
+setInterval(check, 10000);
+document.addEventListener('visibilitychange', check);
+`;
+
 Object.assign(assets, {
   'bootstrap.css': { type: 'text/css; charset=utf-8', body: read('bootstrap/dist/css/bootstrap.min.css') },
   'app.css': { type: 'text/css; charset=utf-8', body: appCss },
   'theme.js': { type: 'text/javascript; charset=utf-8', body: themeJs },
   'code.js': { type: 'text/javascript; charset=utf-8', body: codeJs },
+  'live.js': { type: 'text/javascript; charset=utf-8', body: liveJs },
 });
 
 const icons = new Map<string, string>();

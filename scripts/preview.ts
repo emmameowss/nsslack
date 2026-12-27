@@ -48,6 +48,12 @@ const links: Omit<Links, 'endStatus'> = {
   },
 };
 
+// Start and stop a game so live updates show.
+setInterval(() => {
+  if (link?.state !== 'connected') return;
+  patch({ lastRequested: link.lastRequested ? null : 'Playing Mario Kart World', lastExpiresAt: Date.now() + 600_000 });
+}, 20_000);
+
 const app = createWeb({
   config: { baseUrl, sessionSecret: 'preview-only', slackTeamId: KEY.teamId, sourceUrl: 'https://github.com' },
   store: {
