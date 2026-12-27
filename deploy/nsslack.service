@@ -1,0 +1,16 @@
+[Unit]
+Description=nsslack
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=nsslack
+WorkingDirectory=/opt/nsslack
+ExecStart=/usr/bin/node --env-file=.env dist/src/main.js
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
