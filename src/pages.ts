@@ -33,14 +33,14 @@ export function layout(o: LayoutOptions, content: Html): Html {
       <a class="navbar-brand fw-semibold" href="/">nsslack</a>
       ${o.signedIn
         ? html`<form method="post" action="/sign-out">
-            <button class="btn btn-sm btn-outline-secondary">Sign out</button>
+            <button class="btn btn-sm btn-outline-secondary">sign out</button>
           </form>`
         : ''}
     </div>
   </nav>
   <main class="container py-4 py-sm-5">${content}</main>
   <footer class="container py-4 text-center text-body-secondary small">
-    Not affiliated with Nintendo or Slack · <a class="link-secondary" href="${o.sourceUrl}">Source code</a>
+    not made by nintendo or slack · <a class="link-secondary" href="${o.sourceUrl}">source code</a>
   </footer>
 </body>
 </html>`;
@@ -52,84 +52,84 @@ const card = (content: Html) =>
 const alert = (kind: 'danger' | 'warning' | 'info', message: Html) =>
   html`<div class="alert alert-${kind}" role="alert">${message}</div>`;
 
-const step = (n: 2 | 3) => html`<p class="text-body-secondary small mb-1">Step ${n} of 3</p>`;
+const step = (n: 2 | 3) => html`<p class="text-body-secondary small mb-1">step ${n} of 3</p>`;
 
 export const messages = {
-  invalid: html`A friend code has 12 digits, like SW-1234-5678-9012.`,
-  not_found: html`We couldn't find that friend code. Check it and try again.`,
-  claimed: html`That Switch account is already linked to someone else. If it's yours, ask whoever runs this app to release it.`,
-  expired: html`That took a little too long. Enter your code again.`,
-  limited: html`That's a lot of tries. Wait an hour and try again.`,
-  nintendoDown: html`Nintendo isn't responding. Try again in a few minutes.`,
+  invalid: html`that's not a friend code, it should look like SW-1234-5678-9012`,
+  not_found: html`nobody has that friend code, check for typos`,
+  claimed: html`someone already linked that switch. if it's yours, message whoever runs this and they'll sort it out`,
+  expired: html`you took too long, put your code in again`,
+  limited: html`too many tries, come back in an hour`,
+  nintendoDown: html`nintendo's down or something, try again in a few minutes`,
 };
 
 export const notices: Record<string, Html> = {
-  declined: html`Sign-in was cancelled, so nothing was connected.`,
-  disconnected: html`You're disconnected and your data has been deleted.`,
+  declined: html`you cancelled the slack sign in`,
+  disconnected: html`disconnected, and your data's deleted`,
 };
 
 export function signedOutPage(notice?: Html): Html {
   return html`
     ${notice ? alert('info', notice) : ''}
-    <h1 class="h2 fw-bold">Show your Switch game on Slack</h1>
-    <p class="lead">Your Slack status will show the Switch game you're playing. Everyone in your workspace can see it.</p>
-    <a class="btn btn-primary btn-lg w-100 mb-4" href="/slack/start">${icon('slack')} Sign in with Slack</a>
+    <h1 class="h2 fw-bold">your switch game, on slack</h1>
+    <p class="lead">sets your slack status to whatever you're playing on your switch. yes, everyone on the slack can see it</p>
+    <a class="btn btn-primary btn-lg w-100 mb-4" href="/slack/start">${icon('slack')} sign in with slack</a>
     ${card(html`
-      <h2 class="h6">How it works</h2>
+      <h2 class="h6">how to set it up</h2>
       <ol class="mb-3 ps-3">
-        <li>Sign in with Slack.</li>
-        <li>Enter your Switch friend code.</li>
-        <li>Send our bot a friend request from your Switch.</li>
+        <li>sign in with slack</li>
+        <li>put in your switch friend code</li>
+        <li>add the bot as a friend on your switch</li>
       </ol>
-      <p class="mb-0 text-body-secondary small">You never enter your Nintendo password. If you set your own Slack status, it stays put.</p>
+      <p class="mb-0 text-body-secondary small">no nintendo password needed. it won't touch a status you set yourself</p>
     `)}`;
 }
 
 export function codePage(o: { error?: Html; code?: string } = {}): Html {
   return card(html`
     ${step(2)}
-    <h1 class="h4">What's your friend code?</h1>
-    <p>On your Switch, select your profile picture. It's on your profile and starts with SW.</p>
+    <h1 class="h4">what's your friend code?</h1>
+    <p>click your profile picture on your switch, it's the thing that starts with SW</p>
     <form method="post" action="/link/lookup">
-      <label class="form-label" for="code">Friend code</label>
+      <label class="form-label" for="code">friend code</label>
       <input class="form-control form-control-lg ${o.error ? 'is-invalid' : ''}" id="code" name="code"
         value="${o.code ?? ''}" placeholder="SW-0000-0000-0000" maxlength="40" autocomplete="off" required autofocus
         ${o.error ? html`aria-invalid="true" aria-describedby="code-error"` : ''}>
       ${o.error ? html`<div class="invalid-feedback" id="code-error">${o.error}</div>` : ''}
-      <button class="btn btn-primary w-100 mt-3">Continue</button>
+      <button class="btn btn-primary w-100 mt-3">next</button>
     </form>`);
 }
 
 export function confirmPage(nickname: string): Html {
   return card(html`
     ${step(2)}
-    <h1 class="h4">Is this you?</h1>
+    <h1 class="h4">is this you?</h1>
     <p class="fs-3 fw-semibold text-break my-3">${nickname}</p>
     <form method="post" action="/link/confirm">
-      <button class="btn btn-primary w-100">Yes, that's me</button>
+      <button class="btn btn-primary w-100">yep</button>
     </form>
-    <a class="btn btn-link w-100 mt-2" href="/">No, change the code</a>`);
+    <a class="btn btn-link w-100 mt-2" href="/">nope, wrong code</a>`);
 }
 
 export function waitingPage(botCode: string | null): Html {
   return card(html`
     ${step(3)}
-    <h1 class="h4">Send our bot a friend request</h1>
+    <h1 class="h4">add the bot as a friend</h1>
     ${botCode
       ? html`<p class="code font-monospace fw-semibold text-center border rounded bg-body-tertiary py-3 my-3">SW-${botCode}</p>`
-      : alert('warning', html`Nintendo isn't responding. The bot's friend code will show up here when it's back.`)}
+      : alert('warning', html`nintendo's down or something. the bot's friend code will show up here once it's back`)}
     <ol class="ps-3">
-      <li>On your Switch, select your profile picture.</li>
-      <li>Choose <strong>Add Friend</strong>, then <strong>Search with Friend Code</strong>.</li>
-      <li>Enter the code above and send the request.</li>
+      <li>click your profile picture on your switch</li>
+      <li>go to <strong>Add Friend</strong>, then <strong>Search with Friend Code</strong></li>
+      <li>type in that code and send the request</li>
     </ol>
     <p class="d-flex align-items-center gap-2" role="status">
       <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
-      Waiting for your request. This page updates by itself.
+      waiting for your request, no need to refresh
     </p>
-    <p class="text-body-secondary small">Already sent a request? Cancel it on your Switch and send a new one.</p>
+    <p class="text-body-secondary small">sent one before getting to this page? cancel it and send it again, old ones don't count</p>
     <form method="post" action="/link/cancel">
-      <button class="btn btn-outline-secondary w-100">Use a different code</button>
+      <button class="btn btn-outline-secondary w-100">use a different code</button>
     </form>`);
 }
 
@@ -140,30 +140,30 @@ export function accountPage(link: Link, now: number): Html {
   return card(html`
     <div class="d-flex justify-content-between align-items-start gap-3">
       <div>
-        <h1 class="h4 mb-0 text-break">${link.nickname ?? 'Your Switch'}</h1>
-        ${link.codeLast4 ? html`<p class="text-body-secondary small mb-0">Friend code ending ${link.codeLast4}</p>` : ''}
+        <h1 class="h4 mb-0 text-break">${link.nickname ?? 'your switch'}</h1>
+        ${link.codeLast4 ? html`<p class="text-body-secondary small mb-0">friend code ending in ${link.codeLast4}</p>` : ''}
       </div>
-      <span class="badge ${paused ? 'text-bg-secondary' : 'text-bg-success'}">${paused ? 'Paused' : 'Connected'}</span>
+      <span class="badge ${paused ? 'text-bg-secondary' : 'text-bg-success'}">${paused ? 'paused' : 'connected'}</span>
     </div>
     <div class="border rounded bg-body-tertiary p-3 my-4">
-      <h2 class="h6 text-body-secondary">Slack status</h2>
+      <h2 class="h6 text-body-secondary">slack status</h2>
       ${paused
-        ? html`<p class="mb-0">Your games aren't being shared.</p>`
+        ? html`<p class="mb-0">paused, so your status won't change</p>`
         : game
           ? html`<p class="fs-5 mb-0 text-break">🎮 ${game}</p>`
-          : html`<p class="mb-2">Nothing playing right now. If that's wrong, check that your Switch shares your online status with friends.</p>
-              <p class="mb-0 small text-body-secondary">If you've set your own Slack status, we leave it alone.</p>`}
+          : html`<p class="mb-2">you're not playing anything. if you are, make sure friends can see your online status in your switch settings</p>
+              <p class="mb-0 small text-body-secondary">it also won't show if you've set your own status</p>`}
     </div>
     <form method="post" action="${paused ? '/resume' : '/pause'}">
       <button class="btn ${paused ? 'btn-primary' : 'btn-outline-primary'} w-100">
-        ${paused ? icon('play-fill') : icon('pause-fill')} ${paused ? 'Resume' : 'Pause'}
+        ${paused ? icon('play-fill') : icon('pause-fill')} ${paused ? 'resume' : 'pause'}
       </button>
     </form>
     <details class="mt-4">
-      <summary class="text-danger">Disconnect</summary>
-      <p class="mt-2">This clears your game status, removes the bot from your friends list and deletes your data.</p>
+      <summary class="text-danger">disconnect</summary>
+      <p class="mt-2">clears your game status, unfriends the bot and deletes your data</p>
       <form method="post" action="/disconnect">
-        <button class="btn btn-danger w-100">Disconnect</button>
+        <button class="btn btn-danger w-100">disconnect</button>
       </form>
     </details>`);
 }
@@ -172,5 +172,5 @@ export function errorPage(title: string, message: Html): Html {
   return card(html`
     <h1 class="h4">${title}</h1>
     <p>${message}</p>
-    <a class="btn btn-primary" href="/">Go back</a>`);
+    <a class="btn btn-primary" href="/">go back</a>`);
 }

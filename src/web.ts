@@ -40,7 +40,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
   ) => c.html(layout({ title, sourceUrl: config.sourceUrl, signedIn: o.signedIn, refresh: o.refresh }, content), o.status ?? 200);
 
   const renderCode = (c: Context, status: 422 | 429 | 503, error: Html, code?: string) =>
-    render(c, 'Friend code', codePage({ error, code }), { status, signedIn: true });
+    render(c, 'friend code', codePage({ error, code }), { status, signedIn: true });
 
   async function currentLink(c: Context): Promise<Link | null> {
     const value = await getSignedCookie(c, config.sessionSecret, 'session', 'host');
@@ -91,7 +91,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
   app.use(async (c, next) => {
     c.header('Cache-Control', 'no-store');
     if (c.req.method === 'POST' && c.req.header('origin') !== origin) {
-      return render(c, 'Blocked', errorPage('That request was blocked', html`Go back and try again from this site.`), { status: 403 });
+      return render(c, 'blocked', errorPage('blocked that', html`it didn't come from this site. go back and try again`), { status: 403 });
     }
     await next();
   });
@@ -106,13 +106,13 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const link = await currentLink(c);
     if (!link) {
       const notice = c.req.query('notice') ?? '';
-      return render(c, 'Switch status for Slack', signedOutPage(Object.hasOwn(notices, notice) ? notices[notice] : undefined));
+      return render(c, 'switch status for slack', signedOutPage(Object.hasOwn(notices, notice) ? notices[notice] : undefined));
     }
-    if (link.state === 'new') return render(c, 'Friend code', codePage(), { signedIn: true });
+    if (link.state === 'new') return render(c, 'friend code', codePage(), { signedIn: true });
     if (link.state === 'waiting') {
-      return render(c, 'Friend request', waitingPage(await getBotCode()), { signedIn: true, refresh: true });
+      return render(c, 'add the bot', waitingPage(await getBotCode()), { signedIn: true, refresh: true });
     }
-    return render(c, 'Your account', accountPage(link, now()), { signedIn: true });
+    return render(c, 'your account', accountPage(link, now()), { signedIn: true });
   });
 
   app.get('/slack/start', async (c) => {
@@ -128,20 +128,20 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const code = c.req.query('code');
     deleteCookie(c, 'state', cookieOptions);
     if (!expected || !code || c.req.query('state') !== expected) {
-      return render(c, 'Sign-in expired', errorPage('That sign-in expired', html`Go back and sign in with Slack again.`), { status: 400 });
+      return render(c, 'sign in expired', errorPage('that sign in expired', html`go back and sign in again`), { status: 400 });
     }
 
     let user: Awaited<ReturnType<SlackApi['exchangeCode']>>;
     try {
       user = await slack.exchangeCode(code);
     } catch {
-      return render(c, 'Slack problem', errorPage("Slack didn't finish signing you in", html`Try again in a minute.`), { status: 502 });
+      return render(c, 'slack broke', errorPage("slack didn't sign you in", html`no idea why, try again in a minute`), { status: 502 });
     }
 
     const key = { teamId: user.teamId, userId: user.userId };
     if (key.teamId !== config.slackTeamId) {
       await slack.revoke(user.token).catch(() => {});
-      return render(c, 'Wrong workspace', errorPage('Wrong Slack workspace', html`This app only works in one workspace. Switch to it in Slack, then sign in again.`), { status: 403 });
+      return render(c, 'wrong slack', errorPage('wrong slack', html`this only works on the hack club slack. pick that one when you sign in`), { status: 403 });
     }
 
     store.saveSignIn(key, user.token);
@@ -161,7 +161,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     try {
       const result = await links.lookup(keyOf(link), code);
       if (!result.ok) return renderCode(c, 422, messages[result.reason], code);
-      return render(c, 'Is this you?', confirmPage(result.user.nickname), { signedIn: true });
+      return render(c, 'is this you?', confirmPage(result.user.nickname), { signedIn: true });
     } catch {
       return renderCode(c, 503, messages.nintendoDown, code);
     }
@@ -204,12 +204,12 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     return c.redirect('/', 303);
   });
 
-  app.notFound((c) => render(c, 'Not found', errorPage('Page not found', html`There's nothing at this address.`), { status: 404 }));
+  app.notFound((c) => render(c, 'not found', errorPage('404', html`there's nothing here`), { status: 404 }));
 
   app.onError((err, c) => {
     // Name only: messages can include tokens.
     console.error('Request failed:', c.req.method, c.req.path, err.name);
-    return render(c, 'Error', errorPage('Something went wrong', html`Try again in a minute.`), { status: 500 });
+    return render(c, 'error', errorPage('something broke', html`try again in a minute`), { status: 500 });
   });
 
   return app;

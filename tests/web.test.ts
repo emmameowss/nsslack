@@ -88,14 +88,14 @@ describe('sign-in', () => {
 
   it('treats a changed cookie as signed out', async () => {
     const cookie = cookieOf(await signIn({ state: 'connected' }));
-    expect(await (await get(cookie)).text()).toContain('Connected');
-    expect(await (await get(cookie.replace('U1', 'U2'))).text()).toContain('Sign in with Slack');
+    expect(await (await get(cookie)).text()).toContain('>connected<');
+    expect(await (await get(cookie.replace('U1', 'U2'))).text()).toContain('sign in with slack');
   });
 
   it('handles someone declining in Slack', async () => {
     const res = await t.app.request('/slack/callback?error=access_denied');
     expect(res.headers.get('location')).toBe('/?notice=declined');
-    expect(await (await t.app.request('/?notice=declined')).text()).toContain('Sign-in was cancelled');
+    expect(await (await t.app.request('/?notice=declined')).text()).toContain('you cancelled the slack sign in');
   });
 
   it('explains when Slack fails', async () => {
@@ -130,7 +130,7 @@ describe('form protection', () => {
 describe('pages', () => {
   it('shows the signed-out page', async () => {
     const body = await (await t.app.request('/')).text();
-    expect(body).toContain("Your Slack status will show the Switch game you're playing. Everyone in your workspace can see it.");
+    expect(body).toContain("sets your slack status to whatever you're playing on your switch. yes, everyone on the slack can see it");
   });
 
   it('asks a new person for their code', async () => {
@@ -149,7 +149,7 @@ describe('pages', () => {
   it('shows the bot code while waiting, and refreshes', async () => {
     const body = await (await get(cookieOf(await signIn({ state: 'waiting' })))).text();
     expect(body).toContain('SW-1234-5678-9012');
-    expect(body).toContain('Already sent a request? Cancel it on your Switch and send a new one.');
+    expect(body).toContain("sent one before getting to this page? cancel it and send it again, old ones don't count");
     expect(body).toContain('http-equiv="refresh" content="15"');
   });
 
@@ -164,7 +164,7 @@ describe('pages', () => {
     const cookie = cookieOf(await signIn({ state: 'connected', lastRequested: 'Playing Mario Kart World', lastExpiresAt: NOW }));
     const body = await (await get(cookie)).text();
     expect(body).not.toContain('Mario Kart World');
-    expect(body).toContain("Nothing playing right now. If that's wrong, check that your Switch shares your online status with friends.");
+    expect(body).toContain("you're not playing anything. if you are, make sure friends can see your online status in your switch settings");
   });
 
   it('offers resume when paused', async () => {
@@ -188,9 +188,9 @@ describe('pages', () => {
 
 describe('linking', () => {
   it.each([
-    ['invalid', 'A friend code has 12 digits'],
-    ['not_found', "We couldn't find that friend code"],
-    ['claimed', "That Switch account is already linked to someone else. If it's yours, ask whoever runs this app to release it."],
+    ['invalid', "that's not a friend code"],
+    ['not_found', "nobody has that friend code"],
+    ['claimed', "someone already linked that switch. if it's yours, message whoever runs this and they'll sort it out"],
   ] as const)('explains %s and keeps what was typed', async (reason, message) => {
     t.links.lookup.mockResolvedValue({ ok: false, reason });
     const res = await post(cookieOf(await signIn()), '/link/lookup', { code: 'SW-"1"' });
@@ -213,11 +213,11 @@ describe('linking', () => {
     const cookie = cookieOf(await signIn());
     const lookup = await post(cookie, '/link/lookup', { code: '1' });
     expect(lookup.status).toBe(503);
-    expect(await lookup.text()).toContain("Nintendo isn't responding. Try again in a few minutes.");
+    expect(await lookup.text()).toContain("nintendo's down or something, try again in a few minutes");
     t.db.set('U1', link({ state: 'waiting' }));
     const waiting = await get(cookie);
     expect(waiting.status).toBe(200);
-    expect(await waiting.text()).toContain("Nintendo isn't responding.");
+    expect(await waiting.text()).toContain("nintendo's down or something");
   });
 
   it('does not look up a new code for someone already linked', async () => {
@@ -229,9 +229,9 @@ describe('linking', () => {
   it('handles an expired or claimed confirmation', async () => {
     const cookie = cookieOf(await signIn());
     t.links.confirm.mockResolvedValue('expired');
-    expect(await (await post(cookie, '/link/confirm')).text()).toContain('Enter your code again');
+    expect(await (await post(cookie, '/link/confirm')).text()).toContain('put your code in again');
     t.links.confirm.mockResolvedValue('claimed');
-    expect(await (await post(cookie, '/link/confirm')).text()).toContain('already linked to someone else');
+    expect(await (await post(cookie, '/link/confirm')).text()).toContain('someone already linked that switch');
   });
 
   it.each([
