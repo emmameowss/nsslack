@@ -74,8 +74,10 @@ export function createLinks({ store, slack, nintendo, lock, now }: LinksDeps): L
   const attempt = async (work: () => Promise<void>) => {
     try {
       await work();
+      return true;
     } catch (err) {
       console.error('Clean-up step failed:', (err as Error).name);
+      return false;
     }
   };
 
@@ -128,13 +130,15 @@ export function createLinks({ store, slack, nintendo, lock, now }: LinksDeps): L
 
     disconnect: (key) => lock(key, async () => {
       const link = store.getLink(key);
-      if (!link) return;
-      await attempt(() => endStatus(link));
+      if (!link) return true;
+      // It has no expiry, so try harder to clear it.
+      const cleared = (await attempt(() => endStatus(link))) || (await attempt(() => endStatus(link)));
       await attempt(() => slack.revoke(link.slackToken));
       const { nsaId } = link;
       if (nsaId && link.state !== 'waiting') await attempt(() => nintendo.removeFriend(nsaId));
       store.deleteLink(key);
       pending.delete(idOf(key));
+      return cleared;
     }),
   };
 }

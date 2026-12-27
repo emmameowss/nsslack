@@ -46,6 +46,7 @@ const links: Omit<Links, 'endStatus'> = {
   },
   async disconnect() {
     link = null;
+    return true;
   },
 };
 

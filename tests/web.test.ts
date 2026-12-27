@@ -35,7 +35,7 @@ function setup() {
     cancel: vi.fn(async () => {}),
     pause: vi.fn(async () => {}),
     resume: vi.fn(async () => {}),
-    disconnect: vi.fn(async () => {}),
+    disconnect: vi.fn(async () => true),
   };
   const health = { lastSuccessAt: NOW as number | null };
   const config = { baseUrl: BASE, sessionSecret: 'test-secret', slackTeamId: 'T1', sourceUrl: 'https://example.com/src' };
@@ -456,4 +456,11 @@ describe('playing now', () => {
     expect(res.status).toBe(502);
     expect(t.store.updateLink).not.toHaveBeenCalled();
   });
+});
+
+it('says so if the status could not be cleared when disconnecting', async () => {
+  t.links.disconnect.mockResolvedValue(false);
+  const res = await post(cookieOf(await signIn({ state: 'connected' })), '/disconnect');
+  expect(res.headers.get('location')).toBe('/?notice=stuck');
+  expect(await (await t.app.request('/?notice=stuck')).text()).toContain('clear it yourself');
 });

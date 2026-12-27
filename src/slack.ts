@@ -103,8 +103,7 @@ export function createSlackApi(config: SlackConfig, fetchImpl: typeof fetch = fe
       return { teamId: team.id, userId: user.id, token: user.access_token };
     },
     getStatus: async (token) => toStatus(await call('users.profile.get', {}, token)),
-    setStatus: async (token, text, emoji, expiresAt) =>
-      toStatus(await setProfile(token, text, emoji, Math.floor(expiresAt / 1000))),
+    setStatus: async (token, text, emoji) => toStatus(await setProfile(token, text, emoji, 0)),
     restoreStatus: async (token, { text, emoji, expiresAt }) => {
       await setProfile(token, unescape(text), emoji, Math.floor((expiresAt ?? 0) / 1000));
     },

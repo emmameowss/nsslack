@@ -43,7 +43,7 @@ describe('isOurs', () => {
     ['another game, after a lost reply', { ...ours, text: 'Playing Zelda' }, null, true],
     ['a manual status', lunch, ours, false],
     ['the same words with their own emoji', { ...ours, emoji: ':pizza:' }, ours, false],
-    ['a game they typed themselves', { ...ours, expiresAt: null }, null, false],
+    ['a game status without an expiry', { ...ours, expiresAt: null }, null, true],
     ['their custom emoji', { ...ours, emoji: ':mushroom:' }, { ...ours, emoji: ':mushroom:' }, true],
     ['their custom emoji, after a lost reply', { ...ours, emoji: ':smash:' }, null, true],
   ])('%s', (_, current, last, expected) => expect(isOurs(current, last, [':smash:'])).toBe(expected));

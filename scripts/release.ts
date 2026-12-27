@@ -17,9 +17,9 @@ try {
   const links = createLinks({
     store, slack: createSlackApi(config), nintendo: createNintendoApi(store), lock: createLock(), now: Date.now,
   });
-  await links.disconnect(key);
+  const cleared = await links.disconnect(key);
   store.close();
-  console.log('Released.');
+  console.log(cleared ? 'Released.' : "Released, but their Slack status couldn't be cleared.");
 } catch (err) {
   console.error(err instanceof Error ? err.message : 'Release failed');
   process.exitCode = 1;

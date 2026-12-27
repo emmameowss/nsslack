@@ -285,9 +285,9 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
   app.post('/disconnect', async (c) => {
     const link = await currentLink(c);
     if (!link) return c.redirect('/', 303);
-    await links.disconnect(keyOf(link));
+    const cleared = await links.disconnect(keyOf(link));
     deleteCookie(c, 'session', cookieOptions);
-    return c.redirect('/?notice=disconnected', 303);
+    return c.redirect(cleared ? '/?notice=disconnected' : '/?notice=stuck', 303);
   });
 
   app.post('/sign-out', (c) => {

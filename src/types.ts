@@ -38,7 +38,7 @@ export interface Link extends UserKey {
   /** What Slack stored, which can differ. */
   lastText: string | null;
   lastEmoji: string | null;
-  /** Epoch ms, like all times here. */
+  /** When we clear it ourselves if Nintendo stops answering. Epoch ms, like all times here. */
   lastExpiresAt: number | null;
   /** Their own status, to put back after the game. */
   savedText: string | null;
@@ -120,7 +120,7 @@ export interface SlackApi {
   exchangeCode(code: string): Promise<UserKey & { token: string }>;
   getStatus(token: string): Promise<SlackStatus>;
   /** Returns the status as Slack stored it. */
-  setStatus(token: string, text: string, emoji: string, expiresAt: number): Promise<SlackStatus>;
+  setStatus(token: string, text: string, emoji: string): Promise<SlackStatus>;
   /** Puts back a status read with getStatus. */
   restoreStatus(token: string, status: SlackStatus): Promise<void>;
   clearStatus(token: string): Promise<void>;
@@ -160,7 +160,8 @@ export interface Links {
   cancel(key: UserKey): Promise<void>;
   pause(key: UserKey): Promise<void>;
   resume(key: UserKey): Promise<void>;
-  disconnect(key: UserKey): Promise<void>;
+  /** False if their Slack status couldn't be cleared. */
+  disconnect(key: UserKey): Promise<boolean>;
   /** Replaces our status with theirs, if they had one. Caller holds the lock. */
   endStatus(link: Link): Promise<void>;
 }

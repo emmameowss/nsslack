@@ -38,14 +38,14 @@ describe('sign-in', () => {
 });
 
 describe('status', () => {
-  it('sends seconds and returns what Slack stored', async () => {
+  it('sets no expiry and returns what Slack stored', async () => {
     const stored = 'Playing Mario &amp; Luigi:tm:';
-    reply.body = { ok: true, profile: { status_text: stored, status_emoji: ':video_game:', status_expiration: 1_800_000_000 } };
-    const saved = await slack.setStatus('tok', 'Playing Mario & Luigi™', ':video_game:', 1_800_000_000_999);
-    expect(saved).toMatchObject({ text: stored, emoji: ':video_game:', expiresAt: 1_800_000_000_000 });
+    reply.body = { ok: true, profile: { status_text: stored, status_emoji: ':video_game:', status_expiration: 0 } };
+    const saved = await slack.setStatus('tok', 'Playing Mario & Luigi™', ':video_game:');
+    expect(saved).toMatchObject({ text: stored, emoji: ':video_game:', expiresAt: null });
     expect(sent().auth).toBe('Bearer tok');
     expect(JSON.parse(sent().form.get('profile')!)).toEqual({
-      status_text: 'Playing Mario & Luigi™', status_emoji: ':video_game:', status_expiration: 1_800_000_000,
+      status_text: 'Playing Mario & Luigi™', status_emoji: ':video_game:', status_expiration: 0,
     });
     expect(isOurs(await slack.getStatus('tok'), saved)).toBe(true);
   });
@@ -90,7 +90,7 @@ describe('errors', () => {
   });
   it("knows when Slack doesn't have an emoji", async () => {
     reply.body = { ok: false, error: 'profile_status_set_failed_not_valid_emoji' };
-    await expect(slack.setStatus('tok', 'x', ':nope:', 1)).rejects.toBeInstanceOf(SlackBadEmoji);
+    await expect(slack.setStatus('tok', 'x', ':nope:')).rejects.toBeInstanceOf(SlackBadEmoji);
   });
   it('reports how long to wait', async () => {
     reply = { body: {}, status: 429, headers: { 'retry-after': '30' } };

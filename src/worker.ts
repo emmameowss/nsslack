@@ -58,7 +58,7 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     const choice = presence.playing ? store.getEmojis(link).get(presence.gameId) : undefined;
     const emoji = choice && !choice.rejected ? choice.emoji : EMOJI;
     const plan = planUpdate(presence, emoji, {
-      requested: link.lastRequested, emoji: link.lastRequestedEmoji, expiresAt: link.lastExpiresAt, saved: link.savedText !== null,
+      requested: link.lastRequested, emoji: link.lastRequestedEmoji, expiresAt: link.lastExpiresAt, saved: hasStatus(link),
     }, now());
     if (plan.kind === 'none') return;
     if (plan.kind === 'clear') return links.endStatus(link);
@@ -68,22 +68,24 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     const last = lastOf(link);
     if (!isEmpty(current) && !isOurs(current, last, emojisOf(store, link))) {
       store.updateLink(link, { savedText: current.text, savedEmoji: current.emoji, savedExpiresAt: current.expiresAt });
-    } else if (isEmpty(current) && !last) {
+    } else if (isEmpty(current) && link.lastRequested === null) {
       store.updateLink(link, { savedText: null, savedEmoji: null, savedExpiresAt: null });
     }
     if (current.name && store.getLink(link)?.showPlaying) {
       store.updateLink(link, { slackName: current.name, slackAvatarUrl: current.avatarUrl ?? null });
     }
     const expiresAt = now() + STATUS_TTL_MS;
+    // In case the reply gets lost, remember there's something to clear.
+    if (link.lastText === null) store.updateLink(link, { lastText: plan.text, lastEmoji: emoji, lastExpiresAt: expiresAt });
     let used = emoji;
     let stored: SlackStatus;
     try {
-      stored = await slack.setStatus(link.slackToken, plan.text, emoji, expiresAt);
+      stored = await slack.setStatus(link.slackToken, plan.text, emoji);
     } catch (err) {
       if (!(err instanceof SlackBadEmoji) || !presence.playing || emoji === EMOJI) throw err;
       store.rejectEmoji(link, presence.gameId, emoji);
       used = EMOJI;
-      stored = await slack.setStatus(link.slackToken, plan.text, EMOJI, expiresAt);
+      stored = await slack.setStatus(link.slackToken, plan.text, EMOJI);
     }
     let { emojiUrl } = stored;
     if (used !== EMOJI && !emojiUrl) emojiUrl = (await slack.getStatus(link.slackToken).catch(() => null))?.emojiUrl;
@@ -139,11 +141,11 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     } else if (hasStatus(link)) await links.endStatus(link);
   });
 
-  /** In an outage ours runs out, so give theirs back. */
+  /** In a long outage we can't tell if they're still playing, so end it. */
   async function restoreExpired() {
     for (const link of store.listLinks()) {
       const expired = link.lastExpiresAt !== null && link.lastExpiresAt <= now();
-      if (expired && link.savedText !== null) await forLink(link, links.endStatus);
+      if (expired && hasStatus(link)) await forLink(link, links.endStatus);
     }
   }
 

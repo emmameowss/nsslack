@@ -187,7 +187,7 @@ describe('statuses', () => {
   it('does not save its own status when a reply is lost', async () => {
     w.statuses.set('tok-U1', LUNCH);
     w.slack.setStatus.mockImplementationOnce(async (token) => {
-      w.statuses.set(token, { ...OURS, expiresAt: w.clock.now + 10 * MIN });
+      w.statuses.set(token, OURS);
       throw new Error('timeout');
     });
     await tick();
@@ -207,13 +207,35 @@ describe('statuses', () => {
     await tick();
     expect(w.statuses.size).toBe(0);
   });
-  it('gives it back once ours runs out in an outage', async () => {
+  it('clears itself ten minutes into an outage, even with nothing to give back', async () => {
+    await tick();
+    w.nintendo.listFriends.mockRejectedValue(new Error('down'));
+    await tick(9);
+    expect(statusOf()).toBe('Playing Smash');
+    w.slack.clearStatus.mockRejectedValueOnce(new Error('slack too'));
+    await tick(2);
+    expect(w.statuses.size).toBe(0);
+    w.nintendo.listFriends.mockImplementation(async () => [...w.friends].map(([nsaId, presence]) => ({ nsaId, presence })));
+    await tick(16);
+    expect(statusOf()).toBe('Playing Smash');
+  });
+  it('clears a first status whose reply was lost, if the game then stops', async () => {
+    w.slack.setStatus.mockImplementationOnce(async (token) => {
+      w.statuses.set(token, OURS);
+      throw new Error('timeout');
+    });
+    await tick();
+    w.play('U1', null);
+    await w.newWorker().tick();
+    expect(w.statuses.size).toBe(0);
+    expect(w.link()?.lastText).toBeNull();
+  });
+  it('gives it back ten minutes into an outage', async () => {
     w.statuses.set('tok-U1', LUNCH);
     await tick();
     w.nintendo.listFriends.mockRejectedValue(new Error('down'));
     await tick(9);
     expect(statusOf()).toBe('Playing Smash');
-    w.statuses.clear();
     await tick();
     expect(statusOf()).toBe('Lunch');
   });
@@ -432,8 +454,8 @@ describe('when Nintendo is down', () => {
     expect(logged).toContain('9427');
     expect(logged).not.toContain('secret');
   });
-  it('backs off 1, 2, 4, 8 then 15 minutes and leaves Slack alone', async () => {
-    w.add('U1', { lastRequested: OURS.text, lastText: OURS.text, lastEmoji: OURS.emoji, lastExpiresAt: 1 });
+  it('backs off 1, 2, 4, 8 then 15 minutes, only touching Slack to end the status', async () => {
+    w.add('U1', { lastRequested: OURS.text, lastText: OURS.text, lastEmoji: OURS.emoji, lastExpiresAt: w.clock.now + 10 * MIN });
     w.nintendo.listFriends.mockRejectedValue(new Error('down'));
     const tried: number[] = [];
     for (let minute = 0; minute <= 45; minute++) {
@@ -442,7 +464,7 @@ describe('when Nintendo is down', () => {
       if (w.nintendo.listFriends.mock.calls.length > before) tried.push(minute);
     }
     expect(tried).toEqual([0, 1, 3, 7, 15, 30, 45]);
-    expect(w.slack.getStatus).not.toHaveBeenCalled();
+    expect(w.slack.getStatus).toHaveBeenCalledTimes(1);
     expect(w.worker.health().lastSuccessAt).toBeNull();
   });
   it('alerts once at ten minutes, and once on recovery', async () => {

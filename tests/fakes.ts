@@ -8,7 +8,7 @@ import { createWorker } from '../src/worker.js';
 
 export const MIN = 60_000;
 export const key = (userId: string) => ({ teamId: 'T1', userId });
-export const OURS = { text: 'Playing Smash', emoji: ':video_game:', expiresAt: 1 };
+export const OURS = { text: 'Playing Smash', emoji: ':video_game:', expiresAt: null };
 export const LUNCH = { text: 'Lunch', emoji: ':pizza:', expiresAt: null };
 
 /** Slack tokens are `tok-<user>`, Nintendo IDs `n-<user>`. */
@@ -23,8 +23,8 @@ export function world() {
     authorizeUrl: vi.fn<SlackApi['authorizeUrl']>(() => ''),
     exchangeCode: vi.fn<SlackApi['exchangeCode']>(),
     getStatus: vi.fn<SlackApi['getStatus']>(async (token) => statuses.get(token) ?? { text: '', emoji: '', expiresAt: null }),
-    setStatus: vi.fn<SlackApi['setStatus']>(async (token, text, emoji, expiresAt) => {
-      const stored = { text: text.replace('&', '&amp;'), emoji, expiresAt };
+    setStatus: vi.fn<SlackApi['setStatus']>(async (token, text, emoji) => {
+      const stored = { text: text.replace('&', '&amp;'), emoji, expiresAt: null };
       statuses.set(token, stored);
       return stored;
     }),

@@ -110,10 +110,17 @@ describe('disconnect', () => {
     expect(w.nintendo.removeFriend).toHaveBeenCalledWith('n-U1');
     expect(w.link()).toBeNull();
   });
+  it('tries twice to clear the status, and says how it went', async () => {
+    w.add('U1', mine);
+    w.statuses.set('tok-U1', OURS);
+    w.slack.getStatus.mockRejectedValueOnce(new Error('down'));
+    expect(await w.links.disconnect(U1)).toBe(true);
+    expect(w.statuses.size).toBe(0);
+  });
   it('deletes even if everything else fails', async () => {
     w.add('U1', mine);
     for (const f of [w.slack.getStatus, w.slack.revoke, w.nintendo.removeFriend]) f.mockRejectedValue(new Error('down'));
-    await w.links.disconnect(U1);
+    expect(await w.links.disconnect(U1)).toBe(false);
     expect(w.link()).toBeNull();
   });
 });

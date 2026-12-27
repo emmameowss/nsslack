@@ -37,7 +37,7 @@ export function isOurs(
   current: SlackStatus, last: Pick<SlackStatus, 'text' | 'emoji'> | null, theirEmojis: string[] = [],
 ): boolean {
   if (current.text === last?.text && current.emoji === last.emoji) return true;
-  return [EMOJI, ...theirEmojis].includes(current.emoji) && current.text.startsWith(PREFIX) && current.expiresAt !== null;
+  return [EMOJI, ...theirEmojis].includes(current.emoji) && current.text.startsWith(PREFIX);
 }
 
 /** Returns a Slack emoji name like :mushroom:. */
