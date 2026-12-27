@@ -1,7 +1,7 @@
 import { html } from 'hono/html';
 import { assetUrl, icon } from './assets.js';
-import { EMOJI } from './status.js';
-import type { Link, Playing } from './types.js';
+import { EMOJI, PREFIX } from './status.js';
+import type { Game, Link, Playing } from './types.js';
 
 export type Html = ReturnType<typeof html>;
 
@@ -146,45 +146,53 @@ export function waitingPage(botCode: string | null): Html {
     <script src="${liveUrl}"></script>`);
 }
 
-export function accountPage(link: Link, now: number): Html {
+export function accountPage(link: Link, game: Game | null, now: number): Html {
   const paused = link.state === 'paused';
-  const game = !paused && link.lastRequested && (link.lastExpiresAt ?? 0) > now ? link.lastRequested : null;
+  const status = !paused && link.lastRequested && (link.lastExpiresAt ?? 0) > now ? link.lastRequested : null;
   const name = link.lastRequestedEmoji ?? EMOJI;
   const emoji = name === EMOJI
     ? '🎮'
     : link.lastEmojiUrl ? html`<img class="emoji" src="${link.lastEmojiUrl}" alt="${name}" title="${name}">` : name;
+  const title = game?.name ?? status?.slice(PREFIX.length) ?? '';
 
-  return card(html`
-    <div id="live" data-page="account" data-every="10">
-    <div class="d-flex justify-content-between align-items-start gap-3">
-      <div>
-        <h1 class="h4 mb-0 text-break">${link.nickname ?? 'your switch'}</h1>
-        ${link.codeLast4 ? html`<p class="text-body-secondary small mb-0">friend code ending in ${link.codeLast4}</p>` : ''}
+  return html`
+    ${card(html`
+      <div id="live" data-page="account" data-every="10">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <span class="small text-body-secondary"><span class="dot ${paused ? '' : 'dot-on'}"></span>${paused ? 'paused' : 'connected'}</span>
+          <form method="post" action="${paused ? '/resume' : '/pause'}">
+            <button class="btn btn-sm ${paused ? 'btn-primary' : 'btn-outline-secondary'}">
+              ${paused ? icon('play-fill') : icon('pause-fill')} ${paused ? 'resume' : 'pause'}
+            </button>
+          </form>
+        </div>
+        <div class="now">
+          ${gameIcon(status && game ? game : { id: '', hasIcon: false }, paused ? 'pause-fill' : 'controller')}
+          <div>
+            ${paused
+              ? html`<h1 class="h4">taking a break</h1><p class="mb-0 text-body-secondary">your status won't change until you resume</p>`
+              : status
+                ? html`<h1 class="h3 text-break">${title}</h1>
+                  <p class="mb-0 small text-body-secondary">on slack</p>
+                  <p class="mb-0 text-break">${emoji} ${status}</p>`
+                : html`<h1 class="h4">not playing anything</h1>
+                  <p class="mb-0 text-body-secondary">start a game and it'll show up here in a minute. if it doesn't, make sure friends can see your online status in your switch settings</p>`}
+          </div>
+        </div>
+        ${status ? html`<a class="btn btn-outline-primary w-100 mt-4" href="${gamesUrl(title, PAGE_SIZE)}">change emoji</a>` : ''}
       </div>
-      <span class="badge ${paused ? 'badge-off' : 'badge-on'}">${paused ? 'paused' : 'connected'}</span>
-    </div>
-    <div class="border rounded bg-body-tertiary p-3 my-4">
-      <h2 class="h6 text-body-secondary">slack status</h2>
-      ${paused
-        ? html`<p class="mb-0">paused, so your status won't change</p>`
-        : game
-          ? html`<p class="fs-5 mb-0 text-break">${emoji} ${game}</p>`
-          : html`<p class="mb-0">you're not playing anything. if you are, make sure friends can see your online status in your switch settings</p>`}
-    </div>
-    <form method="post" action="${paused ? '/resume' : '/pause'}">
-      <button class="btn ${paused ? 'btn-primary' : 'btn-outline-primary'} w-100">
-        ${paused ? icon('play-fill') : icon('pause-fill')} ${paused ? 'resume' : 'pause'}
-      </button>
-    </form>
-    </div>
-    <details class="mt-4">
-      <summary class="text-danger">disconnect</summary>
-      <p class="mt-2">takes your game off slack, unfriends the bot and deletes your data</p>
-      <form method="post" action="/disconnect">
-        <button class="btn btn-danger w-100">disconnect</button>
-      </form>
-    </details>
-    <script src="${liveUrl}"></script>`);
+      <script src="${liveUrl}"></script>`)}
+    <div class="mt-3">${card(html`
+      <h2 class="h6 text-body-secondary">your switch</h2>
+      <p class="mb-0 text-break">${link.nickname ?? 'no name'}
+        ${link.codeLast4 ? html`<span class="text-body-secondary small">· friend code ending in ${link.codeLast4}</span>` : ''}</p>
+      <details class="mt-3">
+        <summary class="text-danger small">disconnect</summary>
+        <p class="mt-2">takes your game off slack, unfriends the bot and deletes your data</p>
+        <form method="post" action="/disconnect">
+          <button class="btn btn-danger w-100">disconnect</button>
+        </form>
+      </details>`)}</div>`;
 }
 
 export const PAGE_SIZE = 30;
@@ -203,9 +211,9 @@ export const emojiErrors = {
   rejected: html`slack doesn't have that emoji, so you got the controller`,
 };
 
-const gameIcon = ({ id, hasIcon }: { id: string; hasIcon: boolean }) => hasIcon
+const gameIcon = ({ id, hasIcon }: Pick<Game, 'id' | 'hasIcon'>, fallback = 'controller') => hasIcon
   ? html`<img class="game-icon rounded" src="/games/${id}/icon" alt="" loading="lazy">`
-  : html`<span class="game-icon rounded bg-body-tertiary border text-body-secondary">${icon('controller')}</span>`;
+  : html`<span class="game-icon rounded bg-body-tertiary border text-body-secondary">${icon(fallback)}</span>`;
 
 export function playingPage(people: Playing[], { showPlaying }: Link): Html {
   const person = ({ name, avatarUrl, game }: Playing) => html`

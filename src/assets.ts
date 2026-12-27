@@ -31,7 +31,6 @@ ${font('dm-sans', 500)}
 }
 h1, h2 { font-family: 'DM Sans', system-ui, sans-serif; }
 strong { font-weight: 500; }
-.badge { --bs-badge-font-weight: 500; }
 `;
 
 // Colours from chattm; a few are adjusted for contrast.
@@ -84,8 +83,6 @@ const themeCss = `
   --bs-btn-hover-color: var(--on-danger); --bs-btn-hover-bg: var(--danger); --bs-btn-hover-border-color: var(--bs-body-color);
   --bs-btn-active-color: var(--on-danger); --bs-btn-active-bg: var(--danger); --bs-btn-active-border-color: var(--bs-body-color);
 }
-.badge-on { color: var(--on-pink); background: var(--pink); }
-.badge-off { color: var(--bs-secondary-color); border: 1px solid var(--bs-border-color); }
 .form-control { background-color: var(--bs-tertiary-bg); }
 .form-check-input { background-color: var(--bs-tertiary-bg); border-color: var(--bs-secondary-color); }
 .form-check-input:checked { background-color: var(--pink); border-color: var(--pink); }
@@ -106,6 +103,11 @@ main.container { flex: 1; max-width: 34rem; }
   .game { grid-template-columns: 3rem 1fr; }
   .game-emoji { grid-column: 2; }
 }
+.now { display: flex; gap: 1.25rem; align-items: center; }
+.now .game-icon { width: 7rem; height: 7rem; font-size: 2.5rem; }
+@media (max-width: 30rem) { .now .game-icon { width: 5rem; height: 5rem; } }
+.dot { display: inline-block; width: .5rem; height: .5rem; margin-right: .5rem; border-radius: 50%; background: var(--bs-secondary-color); }
+.dot-on { background: var(--pink); }
 .avatar { width: 1.5em; height: 1.5em; }
 .emoji { width: 1.4em; height: 1.4em; object-fit: contain; vertical-align: -.3em; }
 .code { font-size: clamp(1.25rem, 6vw, 1.75rem); letter-spacing: .03em; user-select: all; }

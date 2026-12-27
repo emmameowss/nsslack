@@ -29,7 +29,7 @@ const links: Omit<Links, 'endStatus'> = {
     patch({ state: 'waiting' });
     // Pretend the friend request arrives.
     accept = setTimeout(() => patch({
-      state: 'connected', lastRequested: 'Playing Super Smash Bros. Ultimate', lastRequestedEmoji: ':mushroom:',
+      state: 'connected', lastRequested: 'Playing Super Smash Bros. Ultimate', lastGameId: 'g2', lastRequestedEmoji: ':mushroom:',
       lastEmojiUrl: 'https://a.slack-edge.com/production-standard-emoji-assets/14.0/apple-large/1f344.png', lastExpiresAt: Date.now() + 600_000,
     }), 20_000);
     return 'ok';
@@ -53,7 +53,7 @@ const links: Omit<Links, 'endStatus'> = {
 // Start and stop a game so live updates show.
 setInterval(() => {
   if (link?.state !== 'connected') return;
-  patch({ lastRequested: link.lastRequested ? null : 'Playing Mario Kart World', lastExpiresAt: Date.now() + 600_000 });
+  patch({ lastRequested: link.lastRequested ? null : 'Playing Mario Kart World', lastGameId: 'g1', lastExpiresAt: Date.now() + 600_000 });
 }, 20_000);
 
 // Swatches in place of real icons. Zelda has none yet.
@@ -76,6 +76,7 @@ const app = createWeb({
       { name: 'Ash', avatarUrl: null, game: games[4]! },
     ],
     listGames: () => games,
+    getGame: (id) => games.find((g) => g.id === id) ?? null,
     getHidden: () => hidden,
     setHidden: (_key, id, hide) => void (hide ? hidden.add(id) : hidden.delete(id)),
     getIcon: (id) => ({ type: 'image/svg+xml', body: new TextEncoder().encode(swatch(Number(id.slice(1)))) }),

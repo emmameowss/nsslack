@@ -24,7 +24,7 @@ const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax'
 
 export interface WebDeps {
   config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
-  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'listPlaying'>;
+  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'listPlaying' | 'getGame'>;
   slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke' | 'getStatus'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
@@ -119,7 +119,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     if (link.state === 'waiting') {
       return render(c, 'add the bot', waitingPage(await getBotCode()), { signedIn: true, refresh: true });
     }
-    return render(c, 'your account', accountPage(link, now()), { signedIn: true });
+    return render(c, 'your account', accountPage(link, link.lastGameId ? store.getGame(link.lastGameId) : null, now()), { signedIn: true });
   });
 
   app.get('/slack/start', async (c) => {

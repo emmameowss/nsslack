@@ -66,10 +66,16 @@ export interface EmojiChoice {
   rejected: boolean;
 }
 
+export interface Game {
+  id: string;
+  name: string;
+  hasIcon: boolean;
+}
+
 export interface Playing {
   name: string;
   avatarUrl: string | null;
-  game: { id: string; name: string; hasIcon: boolean };
+  game: Game;
 }
 
 export interface Store {
@@ -85,7 +91,8 @@ export interface Store {
   listPlaying(teamId: string, now: number): Playing[];
   saveGame(game: SeenGame, playedAt: number): void;
   /** Last played first. */
-  listGames(): { id: string; name: string; hasIcon: boolean }[];
+  listGames(): Game[];
+  getGame(id: string): Game | null;
   gamesWithoutIcon(): { id: string; iconUrl: string }[];
   saveIcon(gameId: string, icon: Icon): void;
   getIcon(gameId: string): Icon | null;

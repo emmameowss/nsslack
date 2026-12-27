@@ -3,7 +3,7 @@ import type { SlackStatus } from './types.js';
 export const EMOJI = ':video_game:';
 export const STATUS_TTL_MS = 10 * 60_000;
 export const RENEW_UNDER_MS = 5 * 60_000;
-const PREFIX = 'Playing ';
+export const PREFIX = 'Playing ';
 const MAX_LENGTH = 100;
 
 export type Plan = { kind: 'none' } | { kind: 'clear' } | { kind: 'set'; text: string };

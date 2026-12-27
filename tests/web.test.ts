@@ -18,6 +18,7 @@ function setup() {
     getEmojis: vi.fn(() => new Map<string, EmojiChoice>()),
     setEmoji: vi.fn(),
     updateLink: vi.fn(),
+    getGame: vi.fn((id: string) => (id === 'g1' ? { id: 'g1', name: 'Smash <3', hasIcon: true } : null)),
     listPlaying: vi.fn((): Playing[] => []),
     getHidden: vi.fn(() => new Set<string>()),
     setHidden: vi.fn(),
@@ -183,7 +184,7 @@ describe('pages', () => {
     const cookie = cookieOf(await signIn({ state: 'connected', lastRequested: 'Playing Mario Kart World', lastExpiresAt: NOW }));
     const body = await (await get(cookie)).text();
     expect(body).not.toContain('Mario Kart World');
-    expect(body).toContain("you're not playing anything. if you are, make sure friends can see your online status in your switch settings");
+    expect(body).toContain('make sure friends can see your online status in your switch settings');
   });
 
   it('offers resume when paused', async () => {
@@ -463,4 +464,28 @@ it('says so if the status could not be cleared when disconnecting', async () => 
   const res = await post(cookieOf(await signIn({ state: 'connected' })), '/disconnect');
   expect(res.headers.get('location')).toBe('/?notice=stuck');
   expect(await (await t.app.request('/?notice=stuck')).text()).toContain('clear it yourself');
+});
+
+describe('account page', () => {
+  const playing = { state: 'connected', lastRequested: 'Playing Smash <3', lastGameId: 'g1', lastExpiresAt: NOW + 1000 } as const;
+  const page = async (patch: Partial<Link>) => (await get(cookieOf(await signIn(patch)))).text();
+
+  it('leads with the game', async () => {
+    const body = await page(playing);
+    expect(body).toMatch(/<h1[^>]*>Smash &lt;3<\/h1>/);
+    expect(body).toContain('src="/games/g1/icon"');
+    expect(body).toContain('href="/games?q=Smash+%3C3"');
+  });
+  it('copes without a saved game', async () => {
+    const body = await page({ ...playing, lastGameId: null });
+    expect(body).toMatch(/<h1[^>]*>Smash &lt;3<\/h1>/);
+    expect(body).not.toContain('/icon"');
+  });
+  it('has nothing to show when idle or paused', async () => {
+    for (const patch of [{ ...playing, lastExpiresAt: NOW }, { ...playing, state: 'paused' }] as const) {
+      const body = await page(patch);
+      expect(body).not.toContain('Smash');
+      expect(body).not.toContain('change emoji');
+    }
+  });
 });

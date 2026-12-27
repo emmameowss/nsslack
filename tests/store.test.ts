@@ -112,6 +112,8 @@ describe('games', () => {
     ]);
     expect(store.getIcon('g1')).toEqual({ type: 'image/png', body: new Uint8Array([1, 2]) });
     expect(store.getIcon('g2')).toBeNull();
+    expect(store.getGame('g1')).toEqual({ id: 'g1', name: 'Smash', hasIcon: true });
+    expect(store.getGame('nope')).toBeNull();
   });
   it('keeps emojis per person, and deletes them with the person', () => {
     const store = openStore(':memory:', cipher);

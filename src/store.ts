@@ -174,6 +174,10 @@ export function openStore(path: string, cipher: Cipher): Store {
     },
     listGames: () => (db.prepare('SELECT id, name, icon IS NOT NULL AS has_icon FROM games ORDER BY last_played_at DESC, name COLLATE NOCASE').all() as Row[])
       .map((row) => ({ id: row.id as string, name: row.name as string, hasIcon: row.has_icon === 1 })),
+    getGame(id) {
+      const row = db.prepare('SELECT name, icon IS NOT NULL AS has_icon FROM games WHERE id = ?').get(id);
+      return row ? { id, name: row.name as string, hasIcon: row.has_icon === 1 } : null;
+    },
     gamesWithoutIcon: () => (db.prepare('SELECT id, icon_url FROM games WHERE icon IS NULL AND icon_url IS NOT NULL').all() as Row[])
       .map((row) => ({ id: row.id as string, iconUrl: row.icon_url as string })),
     saveIcon(id, { type, body }) {
