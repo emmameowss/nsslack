@@ -1,2 +1,7 @@
 /docs
-claude.md
+node_modules/
+dist/
+data/
+.env
+spike/.session
+.superpowers/
