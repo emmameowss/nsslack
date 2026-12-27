@@ -206,14 +206,14 @@ const gameIcon = ({ id, hasIcon }: { id: string; hasIcon: boolean }) => hasIcon
   ? html`<img class="game-icon rounded" src="/games/${id}/icon" alt="" loading="lazy">`
   : html`<span class="game-icon rounded bg-body-tertiary border text-body-secondary">${icon('controller')}</span>`;
 
-export function playingPage(people: Playing[], { teamId, showPlaying }: Link): Html {
-  const person = ({ userId, name, avatarUrl, game }: Playing) => html`
+export function playingPage(people: Playing[], { showPlaying }: Link): Html {
+  const person = ({ name, avatarUrl, game }: Playing) => html`
     <li class="d-flex align-items-center gap-3 border-top py-3">
       ${gameIcon(game)}
       <div class="text-break">
         <div>
           ${avatarUrl ? html`<img class="avatar rounded" src="${avatarUrl}" alt="">` : ''}
-          <a href="https://slack.com/app_redirect?${new URLSearchParams({ team: teamId, channel: userId }).toString()}">${name}</a>
+          ${name}
         </div>
         <div class="small text-body-secondary">${game.name}</div>
       </div>

@@ -157,12 +157,11 @@ export function openStore(path: string, cipher: Cipher): Store {
       db.prepare('DELETE FROM links WHERE team_id = ? AND user_id = ?').run(teamId, userId);
     },
     listPlaying(teamId, now) {
-      const rows = db.prepare(`SELECT user_id, slack_name, slack_avatar_url, id, name, icon IS NOT NULL AS has_icon
+      const rows = db.prepare(`SELECT slack_name, slack_avatar_url, id, name, icon IS NOT NULL AS has_icon
         FROM links JOIN games ON id = last_game_id
         WHERE team_id = ? AND state = 'connected' AND show_playing = 1 AND last_expires_at > ?
         ORDER BY name COLLATE NOCASE, slack_name COLLATE NOCASE`).all(teamId, now) as Row[];
       return rows.map((row) => ({
-        userId: row.user_id as string,
         name: (row.slack_name as string | null) ?? 'someone',
         avatarUrl: row.slack_avatar_url as string | null,
         game: { id: row.id as string, name: row.name as string, hasIcon: row.has_icon === 1 },

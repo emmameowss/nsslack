@@ -70,9 +70,9 @@ const app = createWeb({
     getLink: () => link,
     updateLink: (_key, p) => patch(p),
     listPlaying: () => [
-      { userId: 'U2', name: 'Kim', avatarUrl: null, game: games[1]! },
-      ...(link?.showPlaying && link.lastRequested ? [{ userId: 'U1', name: 'Robin', avatarUrl: link.slackAvatarUrl, game: games[1]! }] : []),
-      { userId: 'U3', name: 'Ash', avatarUrl: null, game: games[4]! },
+      { name: 'Kim', avatarUrl: null, game: games[1]! },
+      ...(link?.showPlaying && link.lastRequested ? [{ name: 'Robin', avatarUrl: link.slackAvatarUrl, game: games[1]! }] : []),
+      { name: 'Ash', avatarUrl: null, game: games[4]! },
     ],
     listGames: () => games,
     getHidden: () => hidden,

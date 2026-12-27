@@ -167,8 +167,8 @@ it('lists only people who are playing and want to be shown', () => {
   add('stopped', { lastGameId: null });
   add('expired', { lastExpiresAt: 50 });
   expect(store.listPlaying('T1', 50)).toEqual([
-    { userId: 'also', name: 'Robin', avatarUrl: 'https://a', game: { id: 'g2', name: 'ARMS', hasIcon: false } },
-    { userId: 'yes', name: 'Robin', avatarUrl: null, game: { id: 'g1', name: 'Smash', hasIcon: false } },
+    { name: 'Robin', avatarUrl: 'https://a', game: { id: 'g2', name: 'ARMS', hasIcon: false } },
+    { name: 'Robin', avatarUrl: null, game: { id: 'g1', name: 'Smash', hasIcon: false } },
   ]);
   expect(store.listPlaying('T2', 50)).toEqual([]);
 });

@@ -428,11 +428,11 @@ describe('playing now', () => {
     expect(t.store.updateLink).not.toHaveBeenCalled();
   });
   it('lists people and stays up to date', async () => {
-    t.store.listPlaying.mockReturnValue([{ userId: 'U9', name: '<b>Kim', avatarUrl: 'https://avatars.slack-edge.com/k.png', game: smash }]);
+    t.store.listPlaying.mockReturnValue([{ name: '<b>Kim', avatarUrl: 'https://avatars.slack-edge.com/k.png', game: smash }]);
     const body = await (await get(cookieOf(await signIn({ state: 'connected' })), '/playing')).text();
     expect(body).toContain('&lt;b&gt;Kim');
     expect(body).toContain('src="https://avatars.slack-edge.com/k.png"');
-    expect(body).toContain('href="https://slack.com/app_redirect?team=T1&amp;channel=U9"');
+    expect(body).not.toContain('slack.com/app_redirect');
     expect(body).toContain('data-page="playing"');
     expect(t.store.listPlaying).toHaveBeenCalledWith('T1', NOW);
   });

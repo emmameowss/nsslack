@@ -67,7 +67,6 @@ export interface EmojiChoice {
 }
 
 export interface Playing {
-  userId: string;
   name: string;
   avatarUrl: string | null;
   game: { id: string; name: string; hasIcon: boolean };
