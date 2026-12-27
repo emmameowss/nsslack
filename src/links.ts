@@ -1,0 +1,118 @@
+import { normalizeFriendCode } from './nintendo.js';
+import { mayWrite } from './status.js';
+import type { Link, LinkPatch, Links, NintendoApi, NintendoUser, SlackApi, Store, UserKey } from './types.js';
+
+export const WAITING_MS = 24 * 60 * 60_000;
+const LOOKUP_MS = 10 * 60_000;
+
+export const NO_STATUS = { lastRequested: null, lastText: null, lastEmoji: null, lastExpiresAt: null } satisfies LinkPatch;
+export const UNLINKED = {
+  ...NO_STATUS, state: 'new', nsaId: null, nickname: null, codeLast4: null, waitingSince: null,
+} satisfies LinkPatch;
+
+export const idOf = ({ teamId, userId }: UserKey) => `${teamId}.${userId}`;
+export const waitingExpired = (link: Link, now: number) =>
+  link.state === 'waiting' && now - (link.waitingSince ?? 0) >= WAITING_MS;
+
+export type Exclusive = <T>(work: () => Promise<T>) => Promise<T>;
+
+/** Runs work one at a time. */
+export function createExclusive(): Exclusive {
+  let last: Promise<unknown> = Promise.resolve();
+  return (work) => {
+    const run = last.then(work);
+    last = run.catch(() => {});
+    return run;
+  };
+}
+
+interface LinksDeps {
+  store: Store;
+  slack: SlackApi;
+  nintendo: NintendoApi;
+  exclusive: Exclusive;
+  now: () => number;
+}
+
+export function createLinks({ store, slack, nintendo, exclusive, now }: LinksDeps): Links {
+  const pending = new Map<string, { user: NintendoUser; codeLast4: string; at: number }>();
+
+  function claimedByOther(key: UserKey, nsaId: string): boolean {
+    const other = store.getLinkByNsaId(nsaId);
+    if (!other || idOf(other) === idOf(key)) return false;
+    if (!waitingExpired(other, now())) return true;
+    store.updateLink(other, UNLINKED);
+    return false;
+  }
+
+  async function clearOwnStatus(link: Link) {
+    if (link.lastText === null) return;
+    const current = await slack.getStatus(link.slackToken);
+    const last = { text: link.lastText, emoji: link.lastEmoji ?? '' };
+    if ((current.text || current.emoji) && mayWrite(current, last)) await slack.clearStatus(link.slackToken);
+    store.updateLink(link, NO_STATUS);
+  }
+
+  const attempt = async (work: () => Promise<void>) => {
+    try {
+      await work();
+    } catch (err) {
+      console.error('Clean-up step failed:', (err as Error).name);
+    }
+  };
+
+  return {
+    clearOwnStatus,
+
+    async lookup(key, input) {
+      const code = normalizeFriendCode(input);
+      if (!code) return { ok: false, reason: 'invalid' };
+      const user = await nintendo.lookupCode(code);
+      if (!user) return { ok: false, reason: 'not_found' };
+      if (claimedByOther(key, user.nsaId)) return { ok: false, reason: 'claimed' };
+      pending.set(idOf(key), { user, codeLast4: code.slice(-4), at: now() });
+      return { ok: true, user };
+    },
+
+    confirm: (key) => exclusive(async () => {
+      const found = pending.get(idOf(key));
+      if (!found || now() - found.at > LOOKUP_MS || store.getLink(key)?.state !== 'new') return 'expired';
+      const { nsaId, nickname } = found.user;
+      if (claimedByOther(key, nsaId)) return 'claimed';
+
+      // A fresh request is the proof that the account is theirs.
+      const friends = await nintendo.listFriends();
+      if (friends.some((f) => f.nsaId === nsaId)) await nintendo.removeFriend(nsaId);
+
+      store.updateLink(key, { state: 'waiting', nsaId, nickname, codeLast4: found.codeLast4, waitingSince: now() });
+      pending.delete(idOf(key));
+      return 'ok';
+    }),
+
+    cancel: (key) => exclusive(async () => {
+      if (store.getLink(key)?.state === 'waiting') store.updateLink(key, UNLINKED);
+    }),
+
+    pause: (key) => exclusive(async () => {
+      const link = store.getLink(key);
+      if (link?.state !== 'connected') return;
+      await attempt(() => clearOwnStatus(link));
+      store.updateLink(key, { ...NO_STATUS, state: 'paused' });
+    }),
+
+    resume: (key) => exclusive(async () => {
+      if (store.getLink(key)?.state === 'paused') store.updateLink(key, { state: 'connected' });
+    }),
+
+    disconnect: (key) => exclusive(async () => {
+      const link = store.getLink(key);
+      if (!link) return;
+      await attempt(() => clearOwnStatus(link));
+      await attempt(() => slack.revoke(link.slackToken));
+      const { nsaId } = link;
+      if (nsaId && link.state !== 'waiting') await attempt(() => nintendo.removeFriend(nsaId));
+      store.deleteLink(key);
+      pending.delete(idOf(key));
+    }),
+  };
+}
