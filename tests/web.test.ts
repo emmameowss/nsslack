@@ -39,7 +39,7 @@ function setup() {
 }
 
 function link(patch: Partial<Link> = {}): Link {
-  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastExpiresAt: null, ...patch };
+  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastExpiresAt: null, ...patch };
 }
 
 const cookieOf = (res: Response) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
@@ -353,6 +353,10 @@ describe('games', () => {
     const playing = { state: 'connected', lastRequested: 'Playing Smash', lastExpiresAt: NOW + 1000 } as const;
     expect(await (await get(cookieOf(await signIn(playing)))).text()).toContain('🎮 Playing Smash');
     expect(await (await get(cookieOf(await signIn({ ...playing, lastRequestedEmoji: ':mushroom:' })))).text()).toContain(':mushroom: Playing Smash');
+    const url = 'https://emoji.slack-edge.com/T1/mushroom/a.png';
+    const res = await get(cookieOf(await signIn({ ...playing, lastRequestedEmoji: ':mushroom:', lastEmojiUrl: url })));
+    expect(await res.text()).toContain(`<img class="emoji" src="${url}" alt=":mushroom:" title=":mushroom:"> Playing Smash`);
+    expect(res.headers.get('content-security-policy')).toContain("img-src 'self' data: https://emoji.slack-edge.com https://a.slack-edge.com");
   });
 
   describe('with lots of games', () => {

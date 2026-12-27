@@ -8,6 +8,7 @@ import { assets } from './assets.js';
 import {
   accountPage, codePage, confirmPage, PAGE_SIZE, emojiErrors, errorPage, gamesPage, gamesUrl, layout, messages, notices, signedOutPage, waitingPage, type Html,
 } from './pages.js';
+import { EMOJI_HOSTS } from './slack.js';
 import { EMOJI, normalizeEmoji } from './status.js';
 import type { Config, Link, Links, NintendoApi, SlackApi, Store, UserKey, Worker } from './types.js';
 
@@ -80,7 +81,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
       fontSrc: ["'self'"],
       scriptSrc: ["'self'"],
       connectSrc: ["'self'"],
-      imgSrc: ["'self'", 'data:'],
+      imgSrc: ["'self'", 'data:', ...EMOJI_HOSTS],
       formAction: ["'self'"],
       baseUri: ["'none'"],
       frameAncestors: ["'none'"],

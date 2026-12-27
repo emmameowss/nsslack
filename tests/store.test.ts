@@ -137,9 +137,9 @@ describe('games', () => {
     old.updateLink(A, { lastRequested: 'Playing Smash' });
     old.close();
     const db = new DatabaseSync(path);
-    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; DROP TABLE games; DROP TABLE emojis');
+    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; DROP TABLE games; DROP TABLE emojis');
     db.close();
     const store = openStore(path, cipher);
-    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null });
+    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null });
   });
 });

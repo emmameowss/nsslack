@@ -29,6 +29,7 @@ export interface Link extends UserKey {
   /** Status text we last asked Slack to show. */
   lastRequested: string | null;
   lastRequestedEmoji: string | null;
+  lastEmojiUrl: string | null;
   /** What Slack stored, which can differ. */
   lastText: string | null;
   lastEmoji: string | null;
@@ -91,6 +92,8 @@ export interface SlackStatus {
   emoji: string;
   /** Null if it doesn't expire. */
   expiresAt: number | null;
+  /** The emoji's picture, if Slack said. */
+  emojiUrl?: string;
 }
 
 export interface SlackApi {

@@ -6,7 +6,7 @@ export const WAITING_MS = 24 * 60 * 60_000;
 const LOOKUP_MS = 10 * 60_000;
 
 export const NO_STATUS = {
-  lastRequested: null, lastRequestedEmoji: null, lastText: null, lastEmoji: null, lastExpiresAt: null,
+  lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastText: null, lastEmoji: null, lastExpiresAt: null,
   savedText: null, savedEmoji: null, savedExpiresAt: null,
 } satisfies LinkPatch;
 export const UNLINKED = {

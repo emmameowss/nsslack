@@ -29,7 +29,8 @@ const links: Omit<Links, 'endStatus'> = {
     patch({ state: 'waiting' });
     // Pretend the friend request arrives.
     accept = setTimeout(() => patch({
-      state: 'connected', lastRequested: 'Playing Super Smash Bros. Ultimate', lastExpiresAt: Date.now() + 600_000,
+      state: 'connected', lastRequested: 'Playing Super Smash Bros. Ultimate', lastRequestedEmoji: ':mushroom:',
+      lastEmojiUrl: 'https://a.slack-edge.com/production-standard-emoji-assets/14.0/apple-large/1f344.png', lastExpiresAt: Date.now() + 600_000,
     }), 20_000);
     return 'ok';
   },
@@ -74,7 +75,7 @@ const app = createWeb({
       else emojis.delete(id);
     },
     saveSignIn: () => {
-      link ??= { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastExpiresAt: null };
+      link ??= { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastExpiresAt: null };
     },
   },
   slack: {

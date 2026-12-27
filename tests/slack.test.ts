@@ -49,6 +49,16 @@ describe('status', () => {
     });
     expect(isOurs(await slack.getStatus('tok'), saved)).toBe(true);
   });
+  it("reads the emoji's picture, only from Slack", async () => {
+    const withUrl = (display_url: string) => {
+      reply.body = { ok: true, profile: { status_text: 'x', status_emoji: ':smash:', status_emoji_display_info: [{ emoji_name: 'smash', display_url }] } };
+      return slack.getStatus('tok');
+    };
+    const url = 'https://emoji.slack-edge.com/T1/smash/abc.png';
+    expect((await withUrl(url)).emojiUrl).toBe(url);
+    expect((await withUrl('https://evil.example/a.png')).emojiUrl).toBeUndefined();
+    expect((await withUrl('junk')).emojiUrl).toBeUndefined();
+  });
   it('puts back a status, undoing Slack\'s escaping', async () => {
     reply.body = { ok: true, profile: { status_text: 'R&amp;D &lt;3 &amp;lt;', status_emoji: ':pizza:', status_expiration: 0 } };
     const theirs = await slack.getStatus('tok');

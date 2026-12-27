@@ -82,8 +82,10 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
       used = EMOJI;
       stored = await slack.setStatus(link.slackToken, plan.text, EMOJI, expiresAt);
     }
+    let { emojiUrl } = stored;
+    if (used !== EMOJI && !emojiUrl) emojiUrl = (await slack.getStatus(link.slackToken).catch(() => null))?.emojiUrl;
     store.updateLink(link, {
-      lastRequested: plan.text, lastRequestedEmoji: used, lastText: stored.text, lastEmoji: stored.emoji, lastExpiresAt: expiresAt,
+      lastRequested: plan.text, lastRequestedEmoji: used, lastEmojiUrl: emojiUrl ?? null, lastText: stored.text, lastEmoji: stored.emoji, lastExpiresAt: expiresAt,
     });
   }
 

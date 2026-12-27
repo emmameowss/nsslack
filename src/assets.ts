@@ -103,6 +103,7 @@ main.container { flex: 1; max-width: 34rem; }
   .game { grid-template-columns: 3rem 1fr; }
   .game-emoji { grid-column: 2; }
 }
+.emoji { width: 1.4em; height: 1.4em; object-fit: contain; vertical-align: -.3em; }
 .code { font-size: clamp(1.25rem, 6vw, 1.75rem); letter-spacing: .03em; user-select: all; }
 `;
 

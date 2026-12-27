@@ -13,6 +13,7 @@ const COLUMNS = {
   waitingSince: 'waiting_since',
   lastRequested: 'last_requested',
   lastRequestedEmoji: 'last_requested_emoji',
+  lastEmojiUrl: 'last_emoji_url',
   lastText: 'last_text',
   lastEmoji: 'last_emoji',
   lastExpiresAt: 'last_expires_at',
@@ -40,6 +41,7 @@ export function openStore(path: string, cipher: Cipher): Store {
       waiting_since INTEGER,
       last_requested TEXT,
       last_requested_emoji TEXT,
+      last_emoji_url TEXT,
       last_text TEXT,
       last_emoji TEXT,
       last_expires_at INTEGER,
@@ -67,8 +69,9 @@ export function openStore(path: string, cipher: Cipher): Store {
     ) STRICT;
   `);
   // Added after launch.
-  if (!db.prepare("SELECT 1 FROM pragma_table_info('links') WHERE name = 'last_requested_emoji'").get()) {
-    db.exec('ALTER TABLE links ADD COLUMN last_requested_emoji TEXT');
+  const columns = db.prepare("SELECT name FROM pragma_table_info('links')").all().map((row) => row.name);
+  for (const name of ['last_requested_emoji', 'last_emoji_url']) {
+    if (!columns.includes(name)) db.exec(`ALTER TABLE links ADD COLUMN ${name} TEXT`);
   }
 
   const check = db.prepare("SELECT value FROM secrets WHERE name = 'keyCheck'").get() as Row | undefined;
@@ -94,6 +97,7 @@ export function openStore(path: string, cipher: Cipher): Store {
     waitingSince: row.waiting_since as number | null,
     lastRequested: row.last_requested as string | null,
     lastRequestedEmoji: row.last_requested_emoji as string | null,
+    lastEmojiUrl: row.last_emoji_url as string | null,
     lastText: row.last_text as string | null,
     lastEmoji: row.last_emoji as string | null,
     lastExpiresAt: row.last_expires_at as number | null,

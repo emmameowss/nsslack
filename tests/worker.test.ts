@@ -273,6 +273,23 @@ describe('games and emojis', () => {
     await tick();
     expect(w.statuses.get('tok-U1')).toEqual(LUNCH);
   });
+  it("saves the emoji's picture, asking again if Slack left it out", async () => {
+    w.store.setEmoji(U1, 'g-Smash', ':mushroom:');
+    const emojiUrl = 'https://emoji.slack-edge.com/T1/mushroom/a.png';
+    w.slack.getStatus.mockResolvedValueOnce({ text: '', emoji: '', expiresAt: null })
+      .mockResolvedValueOnce({ text: 'Playing Smash', emoji: ':mushroom:', expiresAt: 1, emojiUrl });
+    await tick();
+    expect(w.link()?.lastEmojiUrl).toBe(emojiUrl);
+    w.play('U1', null);
+    await tick();
+    expect(w.link()?.lastEmojiUrl).toBeNull();
+  });
+  it('still saves the status if that fails', async () => {
+    w.store.setEmoji(U1, 'g-Smash', ':mushroom:');
+    w.slack.getStatus.mockResolvedValueOnce({ text: '', emoji: '', expiresAt: null }).mockRejectedValueOnce(new Error('down'));
+    await tick();
+    expect(w.link()).toMatchObject({ lastRequested: 'Playing Smash', lastEmojiUrl: null });
+  });
   it('switches emoji mid-game', async () => {
     await tick();
     w.store.setEmoji(U1, 'g-Smash', ':mushroom:');

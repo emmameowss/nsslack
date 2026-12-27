@@ -147,7 +147,10 @@ export function waitingPage(botCode: string | null): Html {
 export function accountPage(link: Link, now: number): Html {
   const paused = link.state === 'paused';
   const game = !paused && link.lastRequested && (link.lastExpiresAt ?? 0) > now ? link.lastRequested : null;
-  const emoji = (link.lastRequestedEmoji ?? EMOJI) === EMOJI ? '🎮' : link.lastRequestedEmoji;
+  const name = link.lastRequestedEmoji ?? EMOJI;
+  const emoji = name === EMOJI
+    ? '🎮'
+    : link.lastEmojiUrl ? html`<img class="emoji" src="${link.lastEmojiUrl}" alt="${name}" title="${name}">` : name;
 
   return card(html`
     <div id="live" data-page="account" data-every="10">

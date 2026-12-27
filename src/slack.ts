@@ -4,6 +4,8 @@ const SCOPES = ['users.profile:read', 'users.profile:write'];
 const REVOKED = new Set(['token_revoked', 'invalid_auth', 'account_inactive']);
 // Slack escapes these when reading, so undo it before writing.
 const unescape = (text: string) => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+/** Where Slack keeps custom and standard emojis. */
+export const EMOJI_HOSTS = ['https://emoji.slack-edge.com', 'https://a.slack-edge.com'];
 const TIMEOUT_MS = 15_000;
 
 export class SlackTokenRevoked extends Error {
@@ -24,7 +26,12 @@ export class SlackRateLimited extends Error {
 interface Reply {
   ok?: boolean;
   error?: string;
-  profile?: { status_text?: string; status_emoji?: string; status_expiration?: number };
+  profile?: {
+    status_text?: string;
+    status_emoji?: string;
+    status_expiration?: number;
+    status_emoji_display_info?: { display_url?: string }[];
+  };
   team?: { id?: string };
   authed_user?: { id?: string; scope?: string; access_token?: string };
 }
@@ -50,11 +57,15 @@ export function createSlackApi(config: SlackConfig, fetchImpl: typeof fetch = fe
     throw new Error(`${method}: ${reply.error}`);
   }
 
-  const toStatus = ({ profile }: Reply): SlackStatus => ({
-    text: profile?.status_text ?? '',
-    emoji: profile?.status_emoji ?? '',
-    expiresAt: profile?.status_expiration ? profile.status_expiration * 1000 : null,
-  });
+  const toStatus = ({ profile }: Reply): SlackStatus => {
+    const url = URL.parse(profile?.status_emoji_display_info?.[0]?.display_url ?? '');
+    return {
+      text: profile?.status_text ?? '',
+      emoji: profile?.status_emoji ?? '',
+      expiresAt: profile?.status_expiration ? profile.status_expiration * 1000 : null,
+      ...(url && EMOJI_HOSTS.includes(url.origin) ? { emojiUrl: url.href } : {}),
+    };
+  };
 
   const setProfile = (token: string, text: string, emoji: string, expiration: number) =>
     call('users.profile.set', {
