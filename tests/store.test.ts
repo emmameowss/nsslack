@@ -1,0 +1,88 @@
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
+import { createCipher } from '../src/crypto.js';
+import { openStore } from '../src/store.js';
+
+const cipher = createCipher(randomBytes(32));
+const A = { teamId: 'T1', userId: 'U1' };
+const B = { teamId: 'T1', userId: 'U2' };
+
+describe('cipher', () => {
+  it('round-trips, differently each time', () => {
+    expect(cipher.decrypt(cipher.encrypt('hello ™'))).toBe('hello ™');
+    expect(cipher.encrypt('a')).not.toBe(cipher.encrypt('a'));
+  });
+  it('rejects tampering', () => {
+    const sealed = Buffer.from(cipher.encrypt('hello'), 'base64');
+    sealed[sealed.length - 1]! ^= 1;
+    expect(() => cipher.decrypt(sealed.toString('base64'))).toThrow();
+  });
+});
+
+describe('store', () => {
+  it('keeps an existing link on sign-in', () => {
+    const store = openStore(':memory:', cipher);
+    store.saveSignIn(A, 'one');
+    expect(store.getLink(A)).toMatchObject({ ...A, state: 'new', slackToken: 'one', nsaId: null });
+    store.updateLink(A, { state: 'connected', nsaId: 'n1', nickname: 'Robin' });
+    store.saveSignIn(A, 'two');
+    expect(store.getLink(A)).toMatchObject({ state: 'connected', nsaId: 'n1', nickname: 'Robin', slackToken: 'two' });
+    expect(store.getLinkByNsaId('n1')?.userId).toBe('U1');
+  });
+  it('allows one Slack user per Nintendo account', () => {
+    const store = openStore(':memory:', cipher);
+    store.saveSignIn(A, 'x');
+    store.saveSignIn(B, 'x');
+    store.updateLink(A, { nsaId: 'n1' });
+    expect(() => store.updateLink(B, { nsaId: 'n1' })).toThrow();
+  });
+  it('separates workspaces and deletes one link', () => {
+    const store = openStore(':memory:', cipher);
+    store.saveSignIn(A, 'x');
+    store.saveSignIn({ teamId: 'T2', userId: 'U1' }, 'y');
+    store.deleteLink(A);
+    expect(store.listLinks().map((l) => l.teamId)).toEqual(['T2']);
+  });
+  it('sets and removes secrets', () => {
+    const store = openStore(':memory:', cipher);
+    store.setSecret('botAuth', 'a');
+    store.setSecret('botAuth', 'b');
+    expect(store.getSecret('botAuth')).toBe('b');
+    store.setSecret('botAuth', null);
+    expect(store.getSecret('botAuth')).toBeNull();
+  });
+  it('stores no plain-text tokens and can be backed up', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nsslack-'));
+    const store = openStore(join(dir, 'db.sqlite'), cipher);
+    store.saveSignIn(A, 'xoxp-secret');
+    store.setSecret('botSession', 'bot-secret');
+    await store.backup(join(dir, 'copy.sqlite'));
+    store.close();
+    for (const file of readdirSync(dir)) {
+      const data = readFileSync(join(dir, file)).toString('latin1');
+      expect(data).not.toContain('xoxp-secret');
+      expect(data).not.toContain('bot-secret');
+    }
+    expect(openStore(join(dir, 'copy.sqlite'), cipher).getLink(A)?.slackToken).toBe('xoxp-secret');
+  });
+});
+
+describe('config', () => {
+  const env = {
+    BASE_URL: 'https://x.example/', ENCRYPTION_KEY: randomBytes(32).toString('base64'), SESSION_SECRET: 's'.repeat(32),
+    SLACK_CLIENT_ID: 'a', SLACK_CLIENT_SECRET: 'b', SLACK_TEAM_ID: 'T1', NXAPI_AUTH_CLIENT_ID: 'c', SOURCE_URL: 'https://src.example',
+  };
+  it('reads settings', () => {
+    expect(loadConfig(env)).toMatchObject({ baseUrl: 'https://x.example', port: 3000, dbPath: 'data/nsslack.sqlite', alertWebhookUrl: null });
+  });
+  it('names everything missing', () => {
+    expect(() => loadConfig({ ...env, SLACK_TEAM_ID: '', SOURCE_URL: undefined })).toThrow(/SLACK_TEAM_ID, SOURCE_URL/);
+  });
+  it.each([{ ENCRYPTION_KEY: 'short' }, { SESSION_SECRET: 'short' }, { BASE_URL: 'http://x.example' }, { PORT: 'abc' }])('rejects %o', (bad) => {
+    expect(() => loadConfig({ ...env, ...bad })).toThrow(Object.keys(bad)[0]);
+  });
+});

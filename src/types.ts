@@ -1,7 +1,14 @@
 export interface Config {
   baseUrl: string;
+  port: number;
+  dbPath: string;
+  encryptionKey: Buffer;
   sessionSecret: string;
+  slackClientId: string;
+  slackClientSecret: string;
   slackTeamId: string;
+  nxapiClientId: string;
+  alertWebhookUrl: string | null;
   sourceUrl: string;
 }
 
@@ -13,32 +20,77 @@ export interface UserKey {
 export type LinkState = 'new' | 'waiting' | 'connected' | 'paused';
 
 export interface Link extends UserKey {
+  slackToken: string;
+  nsaId: string | null;
   nickname: string | null;
   codeLast4: string | null;
   state: LinkState;
+  waitingSince: number | null;
   /** Status text we last asked Slack to show. */
   lastRequested: string | null;
-  /** Epoch ms. */
+  /** What Slack stored, which can differ. */
+  lastText: string | null;
+  lastEmoji: string | null;
+  /** Epoch ms, like all times here. */
   lastExpiresAt: number | null;
 }
 
+export type LinkPatch = Partial<Omit<Link, keyof UserKey>>;
+export type SecretName = 'botSession' | 'botAuth';
+
 export interface Store {
   getLink(key: UserKey): Link | null;
+  getLinkByNsaId(nsaId: string): Link | null;
+  listLinks(): Link[];
+  /** Creates a new link, or only replaces the token. */
   saveSignIn(key: UserKey, slackToken: string): void;
+  updateLink(key: UserKey, patch: LinkPatch): void;
+  deleteLink(key: UserKey): void;
+  getSecret(name: SecretName): string | null;
+  setSecret(name: SecretName, value: string | null): void;
+  backup(path: string): Promise<void>;
+  close(): void;
+}
+
+export interface SlackStatus {
+  text: string;
+  emoji: string;
 }
 
 export interface SlackApi {
   authorizeUrl(state: string): string;
   exchangeCode(code: string): Promise<UserKey & { token: string }>;
+  getStatus(token: string): Promise<SlackStatus>;
+  /** Returns the status as Slack stored it. */
+  setStatus(token: string, text: string, expiresAt: number): Promise<SlackStatus>;
+  clearStatus(token: string): Promise<void>;
   revoke(token: string): Promise<void>;
 }
 
+export type Presence = { playing: true; game: string } | { playing: false };
+
+export interface NintendoUser {
+  nsaId: string;
+  nickname: string;
+}
+
+export interface FriendRequest {
+  id: string;
+  nsaId: string;
+  createdAt: number;
+}
+
 export interface NintendoApi {
+  lookupCode(code: string): Promise<NintendoUser | null>;
   botFriendCode(): Promise<string>;
+  listFriends(): Promise<{ nsaId: string; presence: Presence }[]>;
+  listRequests(): Promise<FriendRequest[]>;
+  accept(requestId: string): Promise<void>;
+  removeFriend(nsaId: string): Promise<void>;
 }
 
 export type LookupResult =
-  | { ok: true; user: { nsaId: string; nickname: string } }
+  | { ok: true; user: NintendoUser }
   | { ok: false; reason: 'invalid' | 'not_found' | 'claimed' };
 
 export interface Links {
@@ -49,8 +101,11 @@ export interface Links {
   pause(key: UserKey): Promise<void>;
   resume(key: UserKey): Promise<void>;
   disconnect(key: UserKey): Promise<void>;
+  /** Clears our status, never someone's own. Caller holds the lock. */
+  clearOwnStatus(link: Link): Promise<void>;
 }
 
 export interface Worker {
+  tick(): Promise<void>;
   health(): { lastSuccessAt: number | null };
 }

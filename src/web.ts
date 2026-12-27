@@ -19,12 +19,12 @@ const UNHEALTHY_AFTER = 20 * MINUTE;
 const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax', prefix: 'host' } as const;
 
 export interface WebDeps {
-  config: Config;
-  store: Store;
-  slack: SlackApi;
-  nintendo: NintendoApi;
-  links: Links;
-  worker: Worker;
+  config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
+  store: Pick<Store, 'getLink' | 'saveSignIn'>;
+  slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke'>;
+  nintendo: Pick<NintendoApi, 'botFriendCode'>;
+  links: Omit<Links, 'clearOwnStatus'>;
+  worker: Pick<Worker, 'health'>;
   now?: () => number;
 }
 
