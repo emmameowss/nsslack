@@ -30,7 +30,7 @@ export function layout(o: LayoutOptions, content: Html): Html {
 <body class="bg-body-tertiary">
   <nav class="navbar bg-body border-bottom">
     <div class="container">
-      <a class="navbar-brand fw-semibold" href="/">${icon('controller')} nsslack</a>
+      <a class="navbar-brand fw-semibold" href="/">nsslack</a>
       ${o.signedIn
         ? html`<form method="post" action="/sign-out">
             <button class="btn btn-sm btn-outline-secondary">Sign out</button>
