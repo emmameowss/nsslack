@@ -6,6 +6,34 @@ import { raw } from 'hono/html';
 const require = createRequire(import.meta.url);
 const read = (path: string) => readFileSync(require.resolve(path), 'utf8');
 
+export const assets: Record<string, { type: string; body: string | Uint8Array<ArrayBuffer> }> = {};
+
+// Versioned so updates skip the browser cache.
+export const assetUrl = (name: string) =>
+  `/assets/${name}?v=${createHash('sha256').update(assets[name]!.body).digest('hex').slice(0, 8)}`;
+
+// Registers a font's files and returns its CSS.
+function font(family: 'dm-mono' | 'dm-sans', weight: number): string {
+  return read(`@fontsource/${family}/${weight}.css`).replace(/url\(\.\/files\/(.+?)\)/g, (_, file: string) => {
+    const body = new Uint8Array(readFileSync(require.resolve(`@fontsource/${family}/files/${file}`)));
+    assets[file] = { type: 'font/woff2', body };
+    return `url(${assetUrl(file)})`;
+  });
+}
+
+const fontCss = `${font('dm-mono', 400)}
+${font('dm-mono', 500)}
+${font('dm-sans', 500)}
+:root {
+  --bs-font-monospace: 'DM Mono', ui-monospace, monospace;
+  --bs-body-font-family: var(--bs-font-monospace);
+  --bs-body-font-size: .9375rem;
+}
+h1, h2 { font-family: 'DM Sans', system-ui, sans-serif; }
+strong { font-weight: 500; }
+.badge { --bs-badge-font-weight: 500; }
+`;
+
 // Colours from chattm; a few are adjusted for contrast.
 const themeCss = `
 :root, [data-bs-theme=light] {
@@ -65,7 +93,7 @@ const themeCss = `
 }
 `;
 
-const appCss = `${themeCss}
+const appCss = `${fontCss}${themeCss}
 body { min-height: 100vh; display: flex; flex-direction: column; }
 main.container { flex: 1; max-width: 34rem; }
 .bi { width: 1em; height: 1em; vertical-align: -.125em; }
@@ -80,15 +108,11 @@ dark.addEventListener('change', apply);
 apply();
 `;
 
-export const assets: Record<string, { type: string; body: string }> = {
+Object.assign(assets, {
   'bootstrap.css': { type: 'text/css; charset=utf-8', body: read('bootstrap/dist/css/bootstrap.min.css') },
   'app.css': { type: 'text/css; charset=utf-8', body: appCss },
   'theme.js': { type: 'text/javascript; charset=utf-8', body: themeJs },
-};
-
-// Versioned so updates skip the browser cache.
-export const assetUrl = (name: string) =>
-  `/assets/${name}?v=${createHash('sha256').update(assets[name]!.body).digest('hex').slice(0, 8)}`;
+});
 
 const icons = new Map<string, string>();
 

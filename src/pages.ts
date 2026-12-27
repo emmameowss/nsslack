@@ -30,7 +30,7 @@ export function layout(o: LayoutOptions, content: Html): Html {
 <body class="bg-body-tertiary">
   <nav class="navbar bg-body border-bottom">
     <div class="container">
-      <a class="navbar-brand fw-semibold" href="/">nsslack</a>
+      <a class="navbar-brand fw-medium" href="/">nsslack</a>
       ${o.signedIn
         ? html`<form method="post" action="/sign-out">
             <button class="btn btn-sm btn-outline-secondary">sign out</button>
@@ -71,7 +71,7 @@ export const notices: Record<string, Html> = {
 export function signedOutPage(notice?: Html): Html {
   return html`
     ${notice ? alert('info', notice) : ''}
-    <h1 class="h2 fw-bold">your switch game, on slack</h1>
+    <h1 class="h2 fw-medium">your switch game, on slack</h1>
     <p class="lead">sets your slack status to whatever you're playing on your switch. yes, everyone on the slack can see it</p>
     <a class="btn btn-primary btn-lg w-100 mb-4" href="/slack/start">${icon('slack')} sign in with slack</a>
     ${card(html`
@@ -104,7 +104,7 @@ export function confirmPage(nickname: string): Html {
   return card(html`
     ${step(2)}
     <h1 class="h4">is this you?</h1>
-    <p class="fs-3 fw-semibold text-break my-3">${nickname}</p>
+    <p class="fs-3 fw-medium text-break my-3">${nickname}</p>
     <form method="post" action="/link/confirm">
       <button class="btn btn-primary w-100">yep</button>
     </form>
@@ -116,7 +116,7 @@ export function waitingPage(botCode: string | null): Html {
     ${step(3)}
     <h1 class="h4">add the bot as a friend</h1>
     ${botCode
-      ? html`<p class="code font-monospace fw-semibold text-center border rounded bg-body-tertiary py-3 my-3">SW-${botCode}</p>`
+      ? html`<p class="code font-monospace fw-medium text-center border rounded bg-body-tertiary py-3 my-3">SW-${botCode}</p>`
       : alert('warning', html`nintendo's down or something. the bot's friend code will show up here once it's back`)}
     <ol class="ps-3">
       <li>click your profile picture on your switch</li>

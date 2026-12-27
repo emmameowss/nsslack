@@ -181,6 +181,19 @@ describe('pages', () => {
     expect(await css.text()).toContain('Bootstrap');
   });
 
+  it('serves its own fonts', async () => {
+    const page = await t.app.request('/');
+    expect(page.headers.get('content-security-policy')).toContain("font-src 'self'");
+    const css = await (await t.app.request('/assets/app.css')).text();
+    const urls = [...css.matchAll(/url\((.+?)\)/g)].map((m) => m[1]!);
+    expect(urls.length).toBeGreaterThan(0);
+    for (const url of urls) {
+      const font = await t.app.request(url);
+      expect(font.headers.get('content-type')).toBe('font/woff2');
+      expect(Buffer.from(await font.arrayBuffer()).toString('latin1', 0, 4)).toBe('wOF2');
+    }
+  });
+
   it('has a not-found page', async () => {
     expect((await t.app.request('/nope')).status).toBe(404);
   });

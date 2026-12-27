@@ -8,6 +8,8 @@
     "node": ">=24"
   },
   "dependencies": {
+    "@fontsource/dm-mono": "6.0.0",
+    "@fontsource/dm-sans": "6.0.0",
     "@hono/node-server": "2.2.0",
     "bootstrap": "5.3.9",
     "bootstrap-icons": "1.13.2",
