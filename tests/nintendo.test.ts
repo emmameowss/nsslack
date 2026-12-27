@@ -20,7 +20,13 @@ describe('toPresence', () => {
     ['OFFLINE', {}, { playing: false }],
     ['SOMETHING', { name: 'Smash' }, { playing: false }],
     ['ONLINE', {}, { playing: false }],
-  ])('%s %o', (state, game, expected) => expect(toPresence({ state, game })).toEqual(expected));
+  ])('%s %o', (state, game, expected) => expect(toPresence({ state, game })).toMatchObject(expected));
+  it('identifies games by store link, or else by name', () => {
+    const smash = { name: 'Smash', imageUri: 'https://a.nintendo.net/i' };
+    expect(toPresence({ state: 'ONLINE', game: { ...smash, shopUri: 'https://ec.nintendo.com/apps/01006A800016E000/US?lang=en-US' } }))
+      .toMatchObject({ gameId: '01006a800016e000', iconUrl: smash.imageUri });
+    expect(toPresence({ state: 'ONLINE', game: smash })).toMatchObject({ gameId: expect.stringMatching(/^name-[0-9a-f]{16}$/) });
+  });
 });
 
 it('accepts times in seconds or milliseconds', () => {
@@ -89,7 +95,7 @@ describe('client', () => {
   it('maps results', async () => {
     const nintendo = api();
     expect(await nintendo.lookupCode('1234-5678-9012')).toEqual({ nsaId: 'n1', nickname: 'Robin' });
-    expect(await nintendo.listFriends()).toEqual([{ nsaId: 'n1', presence: { playing: true, game: 'Smash' } }]);
+    expect(await nintendo.listFriends()).toMatchObject([{ nsaId: 'n1', presence: { playing: true, game: 'Smash' } }]);
     expect(await nintendo.listRequests()).toEqual([{ id: 'r1', nsaId: 'n1', createdAt: 1_800_000_000_000 }]);
   });
   it.each([9408, 9402])('returns null for status %i', async (status) => {

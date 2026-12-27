@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SlackRateLimited, SlackTokenRevoked } from '../src/slack.js';
+import { SlackBadEmoji, SlackRateLimited, SlackTokenRevoked } from '../src/slack.js';
 import { LUNCH, MIN, OURS, world } from './fakes.js';
 
 let w: ReturnType<typeof world>;
@@ -248,6 +248,47 @@ describe('statuses', () => {
   });
 });
 
+describe('games and emojis', () => {
+  const U1 = { teamId: 'T1', userId: 'U1' };
+  beforeEach(() => {
+    w.add('U1');
+    w.play('U1', 'Smash');
+  });
+
+  it('remembers each game once, but not while paused', async () => {
+    w.add('U2', { state: 'paused' });
+    w.play('U2', 'Secret');
+    await tick(2);
+    expect(w.store.listGames()).toEqual([{ id: 'g-Smash', name: 'Smash', hasIcon: false }]);
+  });
+  it('uses their emoji for that game only, and still gives their status back', async () => {
+    w.statuses.set('tok-U1', LUNCH);
+    w.store.setEmoji(U1, 'g-Smash', ':mushroom:');
+    await tick(8);
+    expect(w.statuses.get('tok-U1')).toMatchObject({ text: 'Playing Smash', emoji: ':mushroom:' });
+    w.play('U1', 'Zelda');
+    await tick();
+    expect(w.statuses.get('tok-U1')?.emoji).toBe(':video_game:');
+    w.play('U1', null);
+    await tick();
+    expect(w.statuses.get('tok-U1')).toEqual(LUNCH);
+  });
+  it('switches emoji mid-game', async () => {
+    await tick();
+    w.store.setEmoji(U1, 'g-Smash', ':mushroom:');
+    await tick();
+    expect(w.statuses.get('tok-U1')?.emoji).toBe(':mushroom:');
+  });
+  it("falls back if Slack doesn't have it, and says so", async () => {
+    w.store.setEmoji(U1, 'g-Smash', ':nope:');
+    w.slack.setStatus.mockRejectedValueOnce(new SlackBadEmoji());
+    await tick(3);
+    expect(w.statuses.get('tok-U1')?.emoji).toBe(':video_game:');
+    expect(w.slack.setStatus).toHaveBeenCalledTimes(2);
+    expect(w.store.getEmojis(U1).get('g-Smash')).toEqual({ emoji: ':nope:', rejected: true });
+  });
+});
+
 describe('unfriending', () => {
   beforeEach(async () => {
     w.add('U1');
@@ -333,7 +374,7 @@ describe('slow checks', () => {
     w.play('U1', 'Smash');
     let finish = () => {};
     w.nintendo.listFriends.mockImplementationOnce(() => new Promise((resolve) => {
-      finish = () => resolve([{ nsaId: 'n-U1', presence: { playing: true, game: 'Smash' } }]);
+      finish = () => resolve([{ nsaId: 'n-U1', presence: { playing: true, game: 'Smash', gameId: 'g-Smash', iconUrl: null } }]);
     }));
     const ticking = w.worker.tick();
     await w.links.pause({ teamId: 'T1', userId: 'U1' });

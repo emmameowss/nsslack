@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { serve } from '@hono/node-server';
 import { createCipher } from './crypto.js';
+import { createIconFetcher } from './icons.js';
 import { createLinks, createLock } from './links.js';
 import { createNintendoApi } from './nintendo.js';
 import { createSlackApi } from './slack.js';
@@ -57,6 +58,8 @@ export async function startServer(config: Config, overrides: Overrides = {}) {
     store, slack, nintendo, links, lock, now, alert: (message) => sendAlert(config.alertWebhookUrl, message),
   });
 
+  const fetchIcons = createIconFetcher({ store, now });
+
   const http = serve({ fetch: createWeb({ config, store, slack, nintendo, links, worker }).fetch, port: config.port });
   await once(http, 'listening');
   const { port } = http.address() as AddressInfo;
@@ -66,7 +69,7 @@ export async function startServer(config: Config, overrides: Overrides = {}) {
   const loop = (async () => {
     while (!stopping.signal.aborted) {
       const start = now();
-      for (const job of [() => worker.tick(), () => backupDaily(store, config.dbPath)]) {
+      for (const job of [() => worker.tick(), fetchIcons, () => backupDaily(store, config.dbPath)]) {
         await job().catch((err: Error) => console.error('Background job failed:', err.name));
       }
       // Until then, look for friend requests. Tick early if one is accepted.

@@ -12,6 +12,7 @@ const COLUMNS = {
   state: 'state',
   waitingSince: 'waiting_since',
   lastRequested: 'last_requested',
+  lastRequestedEmoji: 'last_requested_emoji',
   lastText: 'last_text',
   lastEmoji: 'last_emoji',
   lastExpiresAt: 'last_expires_at',
@@ -38,6 +39,7 @@ export function openStore(path: string, cipher: Cipher): Store {
       state TEXT NOT NULL DEFAULT 'new',
       waiting_since INTEGER,
       last_requested TEXT,
+      last_requested_emoji TEXT,
       last_text TEXT,
       last_emoji TEXT,
       last_expires_at INTEGER,
@@ -47,7 +49,26 @@ export function openStore(path: string, cipher: Cipher): Store {
       PRIMARY KEY (team_id, user_id)
     ) STRICT;
     CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS games (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      icon_url TEXT,
+      icon_type TEXT,
+      icon BLOB
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS emojis (
+      team_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      game_id TEXT NOT NULL,
+      emoji TEXT NOT NULL,
+      rejected INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (team_id, user_id, game_id)
+    ) STRICT;
   `);
+  // Added after launch.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('links') WHERE name = 'last_requested_emoji'").get()) {
+    db.exec('ALTER TABLE links ADD COLUMN last_requested_emoji TEXT');
+  }
 
   const check = db.prepare("SELECT value FROM secrets WHERE name = 'keyCheck'").get() as Row | undefined;
   if (check) {
@@ -71,6 +92,7 @@ export function openStore(path: string, cipher: Cipher): Store {
     state: row.state as LinkState,
     waitingSince: row.waiting_since as number | null,
     lastRequested: row.last_requested as string | null,
+    lastRequestedEmoji: row.last_requested_emoji as string | null,
     lastText: row.last_text as string | null,
     lastEmoji: row.last_emoji as string | null,
     lastExpiresAt: row.last_expires_at as number | null,
@@ -100,7 +122,40 @@ export function openStore(path: string, cipher: Cipher): Store {
         .run(...entries.map(([, value]) => value), teamId, userId);
     },
     deleteLink({ teamId, userId }) {
+      db.prepare('DELETE FROM emojis WHERE team_id = ? AND user_id = ?').run(teamId, userId);
       db.prepare('DELETE FROM links WHERE team_id = ? AND user_id = ?').run(teamId, userId);
+    },
+    saveGame({ id, name, iconUrl }) {
+      db.prepare(`INSERT INTO games (id, name, icon_url) VALUES (?, ?, ?)
+        ON CONFLICT DO UPDATE SET icon_url = excluded.icon_url
+        WHERE icon IS NULL AND excluded.icon_url IS NOT icon_url`).run(id, name, iconUrl);
+    },
+    listGames: () => (db.prepare('SELECT id, name, icon IS NOT NULL AS has_icon FROM games ORDER BY name COLLATE NOCASE').all() as Row[])
+      .map((row) => ({ id: row.id as string, name: row.name as string, hasIcon: row.has_icon === 1 })),
+    gamesWithoutIcon: () => (db.prepare('SELECT id, icon_url FROM games WHERE icon IS NULL AND icon_url IS NOT NULL').all() as Row[])
+      .map((row) => ({ id: row.id as string, iconUrl: row.icon_url as string })),
+    saveIcon(id, { type, body }) {
+      db.prepare('UPDATE games SET icon_type = ?, icon = ? WHERE id = ?').run(type, body, id);
+    },
+    getIcon(id) {
+      const row = db.prepare('SELECT icon_type, icon FROM games WHERE id = ? AND icon IS NOT NULL').get(id);
+      return row ? { type: row.icon_type as string, body: row.icon as Uint8Array } : null;
+    },
+    getEmojis({ teamId, userId }) {
+      const rows = db.prepare('SELECT game_id, emoji, rejected FROM emojis WHERE team_id = ? AND user_id = ?').all(teamId, userId) as Row[];
+      return new Map(rows.map((row) => [row.game_id as string, { emoji: row.emoji as string, rejected: row.rejected === 1 }]));
+    },
+    setEmoji({ teamId, userId }, gameId, emoji) {
+      if (emoji === null) {
+        db.prepare('DELETE FROM emojis WHERE team_id = ? AND user_id = ? AND game_id = ?').run(teamId, userId, gameId);
+      } else {
+        db.prepare('INSERT OR REPLACE INTO emojis (team_id, user_id, game_id, emoji) VALUES (?, ?, ?, ?)')
+          .run(teamId, userId, gameId, emoji);
+      }
+    },
+    rejectEmoji({ teamId, userId }, gameId, emoji) {
+      db.prepare('UPDATE emojis SET rejected = 1 WHERE team_id = ? AND user_id = ? AND game_id = ? AND emoji = ?')
+        .run(teamId, userId, gameId, emoji);
     },
     getSecret(name) {
       const row = db.prepare('SELECT value FROM secrets WHERE name = ?').get(name) as Row | undefined;

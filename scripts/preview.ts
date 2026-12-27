@@ -54,12 +54,26 @@ setInterval(() => {
   patch({ lastRequested: link.lastRequested ? null : 'Playing Mario Kart World', lastExpiresAt: Date.now() + 600_000 });
 }, 20_000);
 
+// Swatches in place of real icons. Zelda has none yet.
+const games = ['Animal Crossing: New Horizons', 'Mario Kart World', 'Super Smash Bros. Ultimate', 'The Legend of Zelda: Tears of the Kingdom']
+  .map((name, i) => ({ id: `g${i}`, name, hasIcon: i < 3 }));
+const swatch = (i: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="hsl(${i * 110} 60% 55%)"/></svg>`;
+const emojis = new Map([['g2', { emoji: ':not_a_real_one:', rejected: true }]]);
+
 const app = createWeb({
   config: { baseUrl, sessionSecret: 'preview-only', slackTeamId: KEY.teamId, sourceUrl: 'https://github.com' },
   store: {
     getLink: () => link,
+    listGames: () => games,
+    getIcon: (id) => ({ type: 'image/svg+xml', body: new TextEncoder().encode(swatch(Number(id.slice(1)))) }),
+    getEmojis: () => emojis,
+    setEmoji: (_key, id, emoji) => {
+      if (emoji) emojis.set(id, { emoji, rejected: false });
+      else emojis.delete(id);
+    },
     saveSignIn: () => {
-      link ??= { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastExpiresAt: null };
+      link ??= { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastExpiresAt: null };
     },
   },
   slack: {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { addUserAgent, setClientAuthentication } from 'nxapi';
 import CoralApi, { CoralStatus, type CoralAuthData } from 'nxapi/coral';
 import type { NintendoApi, Presence, Store } from './types.js';
@@ -19,7 +20,7 @@ export interface CoralFactory {
 
 interface RawPresence {
   state: string;
-  game: { name?: string };
+  game: { name?: string; imageUri?: string; shopUri?: string };
 }
 
 const NOT_FOUND = new Set<unknown>([CoralStatus.USER_NOT_FOUND, CoralStatus.RESOURCE_NOT_FOUND]);
@@ -42,9 +43,16 @@ export function normalizeFriendCode(input: string): string | null {
   return match ? match.slice(1).join('-') : null;
 }
 
+/** Nintendo's ID from the store link, since names vary by language. */
+function gameIdOf(name: string, shopUri = ''): string {
+  const id = /^https:\/\/ec\.nintendo\.com\/apps\/([0-9a-f]{16})\b/i.exec(shopUri)?.[1];
+  return id?.toLowerCase() ?? `name-${createHash('sha256').update(name).digest('hex').slice(0, 16)}`;
+}
+
 export function toPresence({ state, game }: RawPresence): Presence {
   const playing = state === 'ONLINE' || state === 'PLAYING';
-  return playing && game.name ? { playing: true, game: game.name } : { playing: false };
+  if (!playing || !game.name) return { playing: false };
+  return { playing: true, game: game.name, gameId: gameIdOf(game.name, game.shopUri), iconUrl: game.imageUri || null };
 }
 
 export const toMs = (time: number) => (time < 1e12 ? time * 1000 : time);

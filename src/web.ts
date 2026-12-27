@@ -6,8 +6,9 @@ import { html } from 'hono/html';
 import { secureHeaders } from 'hono/secure-headers';
 import { assets } from './assets.js';
 import {
-  accountPage, codePage, confirmPage, errorPage, layout, messages, notices, signedOutPage, waitingPage, type Html,
+  accountPage, codePage, confirmPage, emojiErrors, errorPage, gamesPage, layout, messages, notices, signedOutPage, waitingPage, type Html,
 } from './pages.js';
+import { EMOJI, normalizeEmoji } from './status.js';
 import type { Config, Link, Links, NintendoApi, SlackApi, Store, UserKey, Worker } from './types.js';
 
 const MINUTE = 60_000;
@@ -22,7 +23,7 @@ const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax'
 
 export interface WebDeps {
   config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
-  store: Pick<Store, 'getLink' | 'saveSignIn'>;
+  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji'>;
   slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
@@ -195,6 +196,51 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
       return c.redirect('/', 303);
     });
   }
+
+  app.get('/games', async (c) => {
+    const link = await currentLink(c);
+    if (!link) return c.redirect('/');
+    const emojis = store.getEmojis(keyOf(link));
+    const rows = store.listGames().map((game) => {
+      const choice = emojis.get(game.id);
+      return { ...game, emoji: choice?.emoji ?? '', error: choice?.rejected ? emojiErrors.rejected : undefined };
+    });
+    return render(c, 'games', gamesPage(rows, c.req.query('saved') === '1'), { signedIn: true });
+  });
+
+  app.post('/games', async (c) => {
+    const link = await currentLink(c);
+    if (!link) return c.redirect('/', 303);
+    const key = keyOf(link);
+    const body = await c.req.parseBody();
+    const emojis = store.getEmojis(key);
+    const changes: [gameId: string, emoji: string | null][] = [];
+    let valid = true;
+
+    const rows = store.listGames().map((game) => {
+      const before = emojis.get(game.id)?.emoji ?? '';
+      const input = body[`e-${game.id}`];
+      const typed = typeof input === 'string' ? input.trim() : before;
+      const emoji = typed ? normalizeEmoji(typed) : EMOJI;
+      if (!emoji) {
+        valid = false;
+        return { ...game, emoji: typed, error: emojiErrors.invalid };
+      }
+      const after = emoji === EMOJI ? '' : emoji;
+      if (after !== before) changes.push([game.id, after || null]);
+      return { ...game, emoji: typed };
+    });
+    if (!valid) return render(c, 'games', gamesPage(rows), { status: 422, signedIn: true });
+
+    for (const [gameId, emoji] of changes) store.setEmoji(key, gameId, emoji);
+    return c.redirect('/games?saved=1', 303);
+  });
+
+  app.get('/games/:id/icon', (c) => {
+    const icon = store.getIcon(c.req.param('id'));
+    if (!icon) return c.notFound();
+    return c.body(new Uint8Array(icon.body), 200, { 'Content-Type': icon.type, 'Cache-Control': 'public, max-age=86400' });
+  });
 
   app.post('/disconnect', async (c) => {
     const link = await currentLink(c);

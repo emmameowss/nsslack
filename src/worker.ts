@@ -1,7 +1,7 @@
-import { UNLINKED, hasStatus, idOf, lastOf, waitingExpired, type Lock } from './links.js';
-import { SlackRateLimited, SlackTokenRevoked } from './slack.js';
-import { STATUS_TTL_MS, isEmpty, isOurs, planUpdate } from './status.js';
-import type { FriendRequest, Link, Links, NintendoApi, Presence, SlackApi, Store, Worker } from './types.js';
+import { UNLINKED, emojisOf, hasStatus, idOf, lastOf, waitingExpired, type Lock } from './links.js';
+import { SlackBadEmoji, SlackRateLimited, SlackTokenRevoked } from './slack.js';
+import { EMOJI, STATUS_TTL_MS, isEmpty, isOurs, planUpdate } from './status.js';
+import type { FriendRequest, Link, Links, NintendoApi, Presence, SlackApi, SlackStatus, Store, Worker } from './types.js';
 
 const MINUTE = 60_000;
 const MAX_BACKOFF = 15 * MINUTE;
@@ -55,8 +55,10 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
   }
 
   async function updateStatus(link: Link, presence: Presence) {
-    const plan = planUpdate(presence, {
-      requested: link.lastRequested, expiresAt: link.lastExpiresAt, saved: link.savedText !== null,
+    const choice = presence.playing ? store.getEmojis(link).get(presence.gameId) : undefined;
+    const emoji = choice && !choice.rejected ? choice.emoji : EMOJI;
+    const plan = planUpdate(presence, emoji, {
+      requested: link.lastRequested, emoji: link.lastRequestedEmoji, expiresAt: link.lastExpiresAt, saved: link.savedText !== null,
     }, now());
     if (plan.kind === 'none') return;
     if (plan.kind === 'clear') return links.endStatus(link);
@@ -64,15 +66,24 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     // Save theirs first, so a crash can't lose it.
     const current = await slack.getStatus(link.slackToken);
     const last = lastOf(link);
-    if (!isEmpty(current) && !isOurs(current, last)) {
+    if (!isEmpty(current) && !isOurs(current, last, emojisOf(store, link))) {
       store.updateLink(link, { savedText: current.text, savedEmoji: current.emoji, savedExpiresAt: current.expiresAt });
     } else if (isEmpty(current) && !last) {
       store.updateLink(link, { savedText: null, savedEmoji: null, savedExpiresAt: null });
     }
     const expiresAt = now() + STATUS_TTL_MS;
-    const stored = await slack.setStatus(link.slackToken, plan.text, expiresAt);
+    let used = emoji;
+    let stored: SlackStatus;
+    try {
+      stored = await slack.setStatus(link.slackToken, plan.text, emoji, expiresAt);
+    } catch (err) {
+      if (!(err instanceof SlackBadEmoji) || !presence.playing || emoji === EMOJI) throw err;
+      store.rejectEmoji(link, presence.gameId, emoji);
+      used = EMOJI;
+      stored = await slack.setStatus(link.slackToken, plan.text, EMOJI, expiresAt);
+    }
     store.updateLink(link, {
-      lastRequested: plan.text, lastText: stored.text, lastEmoji: stored.emoji, lastExpiresAt: expiresAt,
+      lastRequested: plan.text, lastRequestedEmoji: used, lastText: stored.text, lastEmoji: stored.emoji, lastExpiresAt: expiresAt,
     });
   }
 
@@ -113,8 +124,10 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     const presence = friends.get(link.nsaId ?? '');
     if (!presence) return handleMissing(link);
     misses.delete(idOf(link));
-    if (link.state === 'connected') await updateStatus(link, presence);
-    else if (hasStatus(link)) await links.endStatus(link);
+    if (link.state === 'connected') {
+      if (presence.playing) store.saveGame({ id: presence.gameId, name: presence.game, iconUrl: presence.iconUrl });
+      await updateStatus(link, presence);
+    } else if (hasStatus(link)) await links.endStatus(link);
   });
 
   /** In an outage ours runs out, so give theirs back. */

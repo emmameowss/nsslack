@@ -1,5 +1,6 @@
 import { html } from 'hono/html';
 import { assetUrl, icon } from './assets.js';
+import { EMOJI } from './status.js';
 import type { Link } from './types.js';
 
 export type Html = ReturnType<typeof html>;
@@ -34,9 +35,12 @@ export function layout(o: LayoutOptions, content: Html): Html {
     <div class="container">
       <a class="navbar-brand fw-medium" href="/">nsslack</a>
       ${o.signedIn
-        ? html`<form method="post" action="/sign-out">
-            <button class="btn btn-sm btn-outline-secondary">sign out</button>
-          </form>`
+        ? html`<div class="d-flex align-items-center gap-3">
+            <a class="link-body-emphasis text-decoration-none small" href="/games">games</a>
+            <form method="post" action="/sign-out">
+              <button class="btn btn-sm btn-outline-secondary">sign out</button>
+            </form>
+          </div>`
         : ''}
     </div>
   </nav>
@@ -142,6 +146,7 @@ export function waitingPage(botCode: string | null): Html {
 export function accountPage(link: Link, now: number): Html {
   const paused = link.state === 'paused';
   const game = !paused && link.lastRequested && (link.lastExpiresAt ?? 0) > now ? link.lastRequested : null;
+  const emoji = (link.lastRequestedEmoji ?? EMOJI) === EMOJI ? '🎮' : link.lastRequestedEmoji;
 
   return card(html`
     <div id="live" data-page="account" data-every="10">
@@ -157,7 +162,7 @@ export function accountPage(link: Link, now: number): Html {
       ${paused
         ? html`<p class="mb-0">paused, so your status won't change</p>`
         : game
-          ? html`<p class="fs-5 mb-0 text-break">🎮 ${game}</p>`
+          ? html`<p class="fs-5 mb-0 text-break">${emoji} ${game}</p>`
           : html`<p class="mb-0">you're not playing anything. if you are, make sure friends can see your online status in your switch settings</p>`}
     </div>
     <form method="post" action="${paused ? '/resume' : '/pause'}">
@@ -174,6 +179,50 @@ export function accountPage(link: Link, now: number): Html {
       </form>
     </details>
     <script src="${liveUrl}"></script>`);
+}
+
+export interface GameRow {
+  id: string;
+  name: string;
+  hasIcon: boolean;
+  emoji: string;
+  error?: Html;
+}
+
+export const emojiErrors = {
+  invalid: html`use its slack name, like :mushroom:`,
+  rejected: html`slack doesn't have that emoji, so you got the controller`,
+};
+
+function gameRow({ id, name, hasIcon, emoji, error }: GameRow): Html {
+  return html`
+    <li class="game border-top py-3">
+      ${hasIcon
+        ? html`<img class="game-icon rounded" src="/games/${id}/icon" alt="" loading="lazy">`
+        : html`<span class="game-icon rounded bg-body-tertiary border text-body-secondary">${icon('controller')}</span>`}
+      <label class="text-break" for="e-${id}">${name}</label>
+      <div class="game-emoji">
+        <input class="form-control ${error ? 'is-invalid' : ''}" id="e-${id}" name="e-${id}" value="${emoji}"
+          placeholder="${EMOJI}" maxlength="130" autocomplete="off" autocapitalize="none" spellcheck="false"
+          ${error ? html`aria-invalid="true" aria-describedby="error-${id}"` : ''}>
+        ${error ? html`<div class="invalid-feedback" id="error-${id}">${error}</div>` : ''}
+      </div>
+    </li>`;
+}
+
+export function gamesPage(games: GameRow[], saved = false): Html {
+  return html`
+    ${saved ? alert('info', html`saved. if you're playing right now, give it a minute`) : ''}
+    ${card(html`
+      <h1 class="h4">game emojis</h1>
+      <p>pick an emoji for each game and it'll show on slack instead of the controller. custom ones work too, just use the name</p>
+      ${games.length
+        ? html`<form method="post" action="/games">
+            <ul class="list-unstyled mb-0">${games.map(gameRow)}</ul>
+            <button class="btn btn-primary w-100 mt-3">save</button>
+          </form>`
+        : html`<p class="mb-0 text-body-secondary">no games yet. play something and it'll show up here</p>`}
+    `)}`;
 }
 
 export function errorPage(title: string, message: Html): Html {

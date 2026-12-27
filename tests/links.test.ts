@@ -53,7 +53,7 @@ describe('lookup and confirm', () => {
     expect(w.link('U2')).toMatchObject({ state: 'new', nsaId: null });
   });
   it('unfriends an existing friend so they must ask again', async () => {
-    w.friends.set('n-U1', { playing: true, game: 'Smash' });
+    w.friends.set('n-U1', { playing: true, game: 'Smash', gameId: 'g-Smash', iconUrl: null });
     await w.links.lookup(U1, CODE);
     await w.links.confirm(U1);
     expect(w.nintendo.removeFriend).toHaveBeenCalledWith('n-U1');

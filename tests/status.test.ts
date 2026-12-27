@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOurs, planUpdate, statusText } from '../src/status.js';
+import { EMOJI, isOurs, normalizeEmoji, planUpdate, statusText } from '../src/status.js';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -19,8 +19,8 @@ describe('statusText', () => {
 });
 
 describe('planUpdate', () => {
-  const last = (minutes: number) => ({ requested: 'Playing Smash', expiresAt: NOW + minutes * MIN, saved: false });
-  const none = { requested: null, expiresAt: null, saved: false };
+  const last = (minutes: number) => ({ requested: 'Playing Smash', emoji: EMOJI, expiresAt: NOW + minutes * MIN, saved: false });
+  const none = { requested: null, emoji: null, expiresAt: null, saved: false };
   it.each([
     ['new game', smash, none, { kind: 'set', text: 'Playing Smash' }],
     ['same game', smash, last(6), { kind: 'none' }],
@@ -29,7 +29,11 @@ describe('planUpdate', () => {
     ['stopped', { playing: false }, last(6), { kind: 'clear' }],
     ['stopped with a status to give back', { playing: false }, { ...none, saved: true }, { kind: 'clear' }],
     ['still idle', { playing: false }, none, { kind: 'none' }],
-  ] as const)('%s', (_, presence, previous, plan) => expect(planUpdate(presence, previous, NOW)).toEqual(plan));
+  ] as const)('%s', (_, presence, previous, plan) => expect(planUpdate(presence, EMOJI, previous, NOW)).toEqual(plan));
+  it('updates when the emoji changes mid-game', () => {
+    expect(planUpdate(smash, ':mushroom:', last(6), NOW)).toEqual({ kind: 'set', text: 'Playing Smash' });
+    expect(planUpdate(smash, EMOJI, { ...last(6), emoji: null }, NOW)).toEqual({ kind: 'none' });
+  });
 });
 
 describe('isOurs', () => {
@@ -40,5 +44,20 @@ describe('isOurs', () => {
     ['a manual status', lunch, ours, false],
     ['the same words with their own emoji', { ...ours, emoji: ':pizza:' }, ours, false],
     ['a game they typed themselves', { ...ours, expiresAt: null }, null, false],
-  ])('%s', (_, current, last, expected) => expect(isOurs(current, last)).toBe(expected));
+    ['their custom emoji', { ...ours, emoji: ':mushroom:' }, { ...ours, emoji: ':mushroom:' }, true],
+    ['their custom emoji, after a lost reply', { ...ours, emoji: ':smash:' }, null, true],
+  ])('%s', (_, current, last, expected) => expect(isOurs(current, last, [':smash:'])).toBe(expected));
+});
+
+describe('normalizeEmoji', () => {
+  it.each([
+    [':mushroom:', ':mushroom:'],
+    [' Mushroom ', ':mushroom:'],
+    [':+1::skin-tone-3:', ':+1::skin-tone-3:'],
+    [':きのこ:', ':きのこ:'],
+    ['🍄', null],
+    [':two words:', null],
+    ['::', null],
+    ['a'.repeat(200), null],
+  ])('%s becomes %s', (input, expected) => expect(normalizeEmoji(input)).toBe(expected));
 });

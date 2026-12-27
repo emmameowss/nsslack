@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -92,5 +93,53 @@ describe('config', () => {
   });
   it.each([{ ENCRYPTION_KEY: 'short' }, { SESSION_SECRET: 'short' }, { BASE_URL: 'http://x.example' }, { PORT: 'abc' }])('rejects %o', (bad) => {
     expect(() => loadConfig({ ...env, ...bad })).toThrow(Object.keys(bad)[0]);
+  });
+});
+
+describe('games', () => {
+  const smash = { id: 'g1', name: 'Smash', iconUrl: 'https://x.nintendo.net/a' };
+
+  it('lists by name and keeps icons', () => {
+    const store = openStore(':memory:', cipher);
+    store.saveGame(smash);
+    store.saveGame({ id: 'g2', name: 'animal crossing', iconUrl: null });
+    store.saveGame(smash);
+    expect(store.gamesWithoutIcon()).toEqual([{ id: 'g1', iconUrl: smash.iconUrl }]);
+    store.saveIcon('g1', { type: 'image/png', body: new Uint8Array([1, 2]) });
+    expect(store.gamesWithoutIcon()).toEqual([]);
+    expect(store.listGames()).toEqual([
+      { id: 'g2', name: 'animal crossing', hasIcon: false }, { id: 'g1', name: 'Smash', hasIcon: true },
+    ]);
+    expect(store.getIcon('g1')).toEqual({ type: 'image/png', body: new Uint8Array([1, 2]) });
+    expect(store.getIcon('g2')).toBeNull();
+  });
+  it('keeps emojis per person, and deletes them with the person', () => {
+    const store = openStore(':memory:', cipher);
+    store.saveSignIn(A, 'x');
+    store.setEmoji(A, 'g1', ':a:');
+    store.setEmoji({ ...A, userId: 'other' }, 'g1', ':b:');
+    store.rejectEmoji(A, 'g1', ':old:');
+    expect(store.getEmojis(A).get('g1')).toEqual({ emoji: ':a:', rejected: false });
+    store.rejectEmoji(A, 'g1', ':a:');
+    expect(store.getEmojis(A).get('g1')?.rejected).toBe(true);
+    store.setEmoji(A, 'g1', ':c:');
+    expect(store.getEmojis(A).get('g1')).toEqual({ emoji: ':c:', rejected: false });
+    store.deleteLink(A);
+    expect(store.getEmojis(A).size).toBe(0);
+    expect(store.getEmojis({ ...A, userId: 'other' }).size).toBe(1);
+    store.setEmoji({ ...A, userId: 'other' }, 'g1', null);
+    expect(store.getEmojis({ ...A, userId: 'other' }).size).toBe(0);
+  });
+  it('upgrades a database from before emojis', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'nsslack-')), 'db.sqlite');
+    const old = openStore(path, cipher);
+    old.saveSignIn(A, 'x');
+    old.updateLink(A, { lastRequested: 'Playing Smash' });
+    old.close();
+    const db = new DatabaseSync(path);
+    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; DROP TABLE games; DROP TABLE emojis');
+    db.close();
+    const store = openStore(path, cipher);
+    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null });
   });
 });

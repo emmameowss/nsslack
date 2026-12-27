@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SlackRateLimited, SlackTokenRevoked, createSlackApi } from '../src/slack.js';
+import { SlackBadEmoji, SlackRateLimited, SlackTokenRevoked, createSlackApi } from '../src/slack.js';
 import { isOurs } from '../src/status.js';
 
 const config = { baseUrl: 'https://x.example', slackClientId: 'id', slackClientSecret: 'shh', slackTeamId: 'T1' };
@@ -41,7 +41,7 @@ describe('status', () => {
   it('sends seconds and returns what Slack stored', async () => {
     const stored = 'Playing Mario &amp; Luigi:tm:';
     reply.body = { ok: true, profile: { status_text: stored, status_emoji: ':video_game:', status_expiration: 1_800_000_000 } };
-    const saved = await slack.setStatus('tok', 'Playing Mario & Luigi™', 1_800_000_000_999);
+    const saved = await slack.setStatus('tok', 'Playing Mario & Luigi™', ':video_game:', 1_800_000_000_999);
     expect(saved).toEqual({ text: stored, emoji: ':video_game:', expiresAt: 1_800_000_000_000 });
     expect(sent().auth).toBe('Bearer tok');
     expect(JSON.parse(sent().form.get('profile')!)).toEqual({
@@ -68,6 +68,10 @@ describe('errors', () => {
   it.each(['token_revoked', 'invalid_auth', 'account_inactive'])('%s means revoked', async (error) => {
     reply.body = { ok: false, error };
     await expect(slack.getStatus('tok')).rejects.toBeInstanceOf(SlackTokenRevoked);
+  });
+  it("knows when Slack doesn't have an emoji", async () => {
+    reply.body = { ok: false, error: 'profile_status_set_failed_not_valid_emoji' };
+    await expect(slack.setStatus('tok', 'x', ':nope:', 1)).rejects.toBeInstanceOf(SlackBadEmoji);
   });
   it('reports how long to wait', async () => {
     reply = { body: {}, status: 429, headers: { 'retry-after': '30' } };

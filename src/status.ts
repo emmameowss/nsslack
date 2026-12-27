@@ -1,4 +1,4 @@
-import type { Presence, SlackStatus } from './types.js';
+import type { SlackStatus } from './types.js';
 
 export const EMOJI = ':video_game:';
 export const STATUS_TTL_MS = 10 * 60_000;
@@ -20,18 +20,29 @@ export function statusText(game: string): string {
 }
 
 export function planUpdate(
-  presence: Presence, last: { requested: string | null; expiresAt: number | null; saved: boolean }, now: number,
+  presence: { playing: true; game: string } | { playing: false }, emoji: string,
+  last: { requested: string | null; emoji: string | null; expiresAt: number | null; saved: boolean }, now: number,
 ): Plan {
   if (!presence.playing) return { kind: last.requested || last.saved ? 'clear' : 'none' };
   const text = statusText(presence.game);
   const fresh = (last.expiresAt ?? 0) - now >= RENEW_UNDER_MS;
-  return text === last.requested && fresh ? { kind: 'none' } : { kind: 'set', text };
+  const same = text === last.requested && emoji === (last.emoji ?? EMOJI);
+  return same && fresh ? { kind: 'none' } : { kind: 'set', text };
 }
 
 export const isEmpty = ({ text, emoji }: SlackStatus) => !text && !emoji;
 
 /** The one we last set, or any game status if a reply got lost. */
-export function isOurs(current: SlackStatus, last: Pick<SlackStatus, 'text' | 'emoji'> | null): boolean {
-  if (current.emoji !== EMOJI) return false;
-  return current.text === last?.text || (current.text.startsWith(PREFIX) && current.expiresAt !== null);
+export function isOurs(
+  current: SlackStatus, last: Pick<SlackStatus, 'text' | 'emoji'> | null, theirEmojis: string[] = [],
+): boolean {
+  if (current.text === last?.text && current.emoji === last.emoji) return true;
+  return [EMOJI, ...theirEmojis].includes(current.emoji) && current.text.startsWith(PREFIX) && current.expiresAt !== null;
+}
+
+/** Returns a Slack emoji name like :mushroom:. */
+export function normalizeEmoji(input: string): string | null {
+  const name = input.trim().toLowerCase();
+  const match = /^:?([\p{L}\p{M}\p{N}_+'-]{1,100})(?::(:skin-tone-[2-6]:)?)?$/u.exec(name);
+  return match ? `:${match[1]}:${match[2] ?? ''}` : null;
 }

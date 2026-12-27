@@ -1,4 +1,3 @@
-import { EMOJI } from './status.js';
 import type { Config, SlackApi, SlackStatus } from './types.js';
 
 const SCOPES = ['users.profile:read', 'users.profile:write'];
@@ -9,6 +8,10 @@ const TIMEOUT_MS = 15_000;
 
 export class SlackTokenRevoked extends Error {
   override name = 'SlackTokenRevoked';
+}
+
+export class SlackBadEmoji extends Error {
+  override name = 'SlackBadEmoji';
 }
 
 export class SlackRateLimited extends Error {
@@ -43,6 +46,7 @@ export function createSlackApi(config: SlackConfig, fetchImpl: typeof fetch = fe
     const reply = (await res.json()) as Reply;
     if (reply.ok) return reply;
     if (reply.error && REVOKED.has(reply.error)) throw new SlackTokenRevoked(reply.error);
+    if (reply.error?.includes('emoji')) throw new SlackBadEmoji(reply.error);
     throw new Error(`${method}: ${reply.error}`);
   }
 
@@ -75,8 +79,8 @@ export function createSlackApi(config: SlackConfig, fetchImpl: typeof fetch = fe
       return { teamId: team.id, userId: user.id, token: user.access_token };
     },
     getStatus: async (token) => toStatus(await call('users.profile.get', {}, token)),
-    setStatus: async (token, text, expiresAt) =>
-      toStatus(await setProfile(token, text, EMOJI, Math.floor(expiresAt / 1000))),
+    setStatus: async (token, text, emoji, expiresAt) =>
+      toStatus(await setProfile(token, text, emoji, Math.floor(expiresAt / 1000))),
     restoreStatus: async (token, { text, emoji, expiresAt }) => {
       await setProfile(token, unescape(text), emoji, Math.floor((expiresAt ?? 0) / 1000));
     },

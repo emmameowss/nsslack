@@ -28,6 +28,7 @@ export interface Link extends UserKey {
   waitingSince: number | null;
   /** Status text we last asked Slack to show. */
   lastRequested: string | null;
+  lastRequestedEmoji: string | null;
   /** What Slack stored, which can differ. */
   lastText: string | null;
   lastEmoji: string | null;
@@ -42,6 +43,23 @@ export interface Link extends UserKey {
 export type LinkPatch = Partial<Omit<Link, keyof UserKey>>;
 export type SecretName = 'botSession' | 'botAuth';
 
+export interface SeenGame {
+  id: string;
+  name: string;
+  iconUrl: string | null;
+}
+
+export interface Icon {
+  type: string;
+  body: Uint8Array;
+}
+
+/** Rejected means Slack doesn't have it. */
+export interface EmojiChoice {
+  emoji: string;
+  rejected: boolean;
+}
+
 export interface Store {
   getLink(key: UserKey): Link | null;
   getLinkByNsaId(nsaId: string): Link | null;
@@ -49,7 +67,18 @@ export interface Store {
   /** Creates a new link, or only replaces the token. */
   saveSignIn(key: UserKey, slackToken: string): void;
   updateLink(key: UserKey, patch: LinkPatch): void;
+  /** Also deletes their emojis. */
   deleteLink(key: UserKey): void;
+  saveGame(game: SeenGame): void;
+  listGames(): { id: string; name: string; hasIcon: boolean }[];
+  gamesWithoutIcon(): { id: string; iconUrl: string }[];
+  saveIcon(gameId: string, icon: Icon): void;
+  getIcon(gameId: string): Icon | null;
+  /** One person's emojis, by game ID. */
+  getEmojis(key: UserKey): Map<string, EmojiChoice>;
+  setEmoji(key: UserKey, gameId: string, emoji: string | null): void;
+  /** Does nothing if they've since picked another. */
+  rejectEmoji(key: UserKey, gameId: string, emoji: string): void;
   getSecret(name: SecretName): string | null;
   setSecret(name: SecretName, value: string | null): void;
   backup(path: string): Promise<void>;
@@ -68,14 +97,14 @@ export interface SlackApi {
   exchangeCode(code: string): Promise<UserKey & { token: string }>;
   getStatus(token: string): Promise<SlackStatus>;
   /** Returns the status as Slack stored it. */
-  setStatus(token: string, text: string, expiresAt: number): Promise<SlackStatus>;
+  setStatus(token: string, text: string, emoji: string, expiresAt: number): Promise<SlackStatus>;
   /** Puts back a status read with getStatus. */
   restoreStatus(token: string, status: SlackStatus): Promise<void>;
   clearStatus(token: string): Promise<void>;
   revoke(token: string): Promise<void>;
 }
 
-export type Presence = { playing: true; game: string } | { playing: false };
+export type Presence = { playing: true; game: string; gameId: string; iconUrl: string | null } | { playing: false };
 
 export interface NintendoUser {
   nsaId: string;

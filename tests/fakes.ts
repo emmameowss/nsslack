@@ -23,8 +23,8 @@ export function world() {
     authorizeUrl: vi.fn<SlackApi['authorizeUrl']>(() => ''),
     exchangeCode: vi.fn<SlackApi['exchangeCode']>(),
     getStatus: vi.fn<SlackApi['getStatus']>(async (token) => statuses.get(token) ?? { text: '', emoji: '', expiresAt: null }),
-    setStatus: vi.fn<SlackApi['setStatus']>(async (token, text, expiresAt) => {
-      const stored = { text: text.replace('&', '&amp;'), emoji: ':video_game:', expiresAt };
+    setStatus: vi.fn<SlackApi['setStatus']>(async (token, text, emoji, expiresAt) => {
+      const stored = { text: text.replace('&', '&amp;'), emoji, expiresAt };
       statuses.set(token, stored);
       return stored;
     }),
@@ -57,7 +57,7 @@ export function world() {
       store.updateLink(key(userId), { nsaId: `n-${userId}`, nickname: userId, state: 'connected', ...patch });
     },
     play(userId: string, game: string | null) {
-      friends.set(`n-${userId}`, game ? { playing: true, game } : { playing: false });
+      friends.set(`n-${userId}`, game ? { playing: true, game, gameId: `g-${game}`, iconUrl: null } : { playing: false });
     },
     link: (userId = 'U1') => store.getLink(key(userId)),
   };

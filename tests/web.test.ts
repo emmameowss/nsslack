@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Link, LookupResult } from '../src/types.js';
+import type { EmojiChoice, Link, LookupResult } from '../src/types.js';
 import { createWeb } from '../src/web.js';
 
 const BASE = 'https://status.example.com';
@@ -13,6 +13,10 @@ function setup() {
     saveSignIn: vi.fn((k: typeof KEY) => {
       if (!db.has(k.userId)) db.set(k.userId, link());
     }),
+    listGames: vi.fn(() => [{ id: 'g1', name: 'Smash <3', hasIcon: true }, { id: 'g2', name: 'Zelda', hasIcon: false }]),
+    getIcon: vi.fn((id: string) => (id === 'g1' ? { type: 'image/png', body: new Uint8Array([1, 2]) } : null)),
+    getEmojis: vi.fn(() => new Map<string, EmojiChoice>()),
+    setEmoji: vi.fn(),
   };
   const slack = {
     authorizeUrl: vi.fn((state: string) => `https://slack.com/oauth/v2/authorize?state=${state}`),
@@ -35,7 +39,7 @@ function setup() {
 }
 
 function link(patch: Partial<Link> = {}): Link {
-  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastExpiresAt: null, ...patch };
+  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastExpiresAt: null, ...patch };
 }
 
 const cookieOf = (res: Response) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
@@ -295,5 +299,59 @@ describe('health', () => {
   ])('last success %s gives %i', async (at, status) => {
     t.health.lastSuccessAt = at;
     expect((await t.app.request('/health')).status).toBe(status);
+  });
+});
+
+describe('games', () => {
+  it('needs a sign-in', async () => {
+    expect((await get('', '/games')).headers.get('location')).toBe('/');
+    expect((await post('', '/games', { 'e-g1': ':a:' })).headers.get('location')).toBe('/');
+    expect(t.store.setEmoji).not.toHaveBeenCalled();
+  });
+  it('lists games with icons and your emojis', async () => {
+    t.store.getEmojis.mockReturnValue(new Map([['g1', { emoji: ':mushroom:', rejected: false }], ['g2', { emoji: ':nope:', rejected: true }]]));
+    const body = await (await get(cookieOf(await signIn({ state: 'connected' })), '/games')).text();
+    expect(body).toContain('Smash &lt;3');
+    expect(body).toContain('src="/games/g1/icon"');
+    expect(body).not.toContain('/games/g2/icon');
+    expect(body).toContain('value=":mushroom:"');
+    expect(body).toContain("slack doesn't have that emoji");
+  });
+  it('says when there are none yet', async () => {
+    t.store.listGames.mockReturnValue([]);
+    expect(await (await get(cookieOf(await signIn({ state: 'connected' })), '/games')).text()).toContain('no games yet');
+  });
+  it('saves only what changed', async () => {
+    t.store.getEmojis.mockReturnValue(new Map([['g2', { emoji: ':sword:', rejected: false }]]));
+    const cookie = cookieOf(await signIn({ state: 'connected' }));
+    const res = await post(cookie, '/games', { 'e-g1': 'mushroom', 'e-g2': ':sword:', 'e-other': ':x:' });
+    expect(res.headers.get('location')).toBe('/games?saved=1');
+    expect(t.store.setEmoji.mock.calls).toEqual([[KEY, 'g1', ':mushroom:']]);
+    expect(await (await get(cookie, '/games?saved=1')).text()).toContain('saved');
+  });
+  it('goes back to the controller when empty', async () => {
+    t.store.getEmojis.mockReturnValue(new Map([['g1', { emoji: ':a:', rejected: false }]]));
+    await post(cookieOf(await signIn({ state: 'connected' })), '/games', { 'e-g1': ' ', 'e-g2': ':video_game:' });
+    expect(t.store.setEmoji.mock.calls).toEqual([[KEY, 'g1', null]]);
+  });
+  it('saves nothing if one is wrong, and keeps what was typed', async () => {
+    const res = await post(cookieOf(await signIn({ state: 'connected' })), '/games', { 'e-g1': '🍄', 'e-g2': ':ok:' });
+    expect(res.status).toBe(422);
+    const body = await res.text();
+    expect(body).toContain('value="🍄"');
+    expect(body).toContain('value=":ok:"');
+    expect(body).toContain('use its slack name');
+    expect(t.store.setEmoji).not.toHaveBeenCalled();
+  });
+  it('serves icons', async () => {
+    const res = await t.app.request('/games/g1/icon');
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('cache-control')).toContain('max-age=86400');
+    expect((await t.app.request('/games/g2/icon')).status).toBe(404);
+  });
+  it('shows the emoji on the account page', async () => {
+    const playing = { state: 'connected', lastRequested: 'Playing Smash', lastExpiresAt: NOW + 1000 } as const;
+    expect(await (await get(cookieOf(await signIn(playing)))).text()).toContain('🎮 Playing Smash');
+    expect(await (await get(cookieOf(await signIn({ ...playing, lastRequestedEmoji: ':mushroom:' })))).text()).toContain(':mushroom: Playing Smash');
   });
 });

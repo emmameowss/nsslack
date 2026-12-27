@@ -97,6 +97,12 @@ const appCss = `${fontCss}${themeCss}
 body { min-height: 100vh; display: flex; flex-direction: column; }
 main.container { flex: 1; max-width: 34rem; }
 .bi { width: 1em; height: 1em; vertical-align: -.125em; }
+.game { display: grid; grid-template-columns: 3rem 1fr 11rem; gap: .75rem; align-items: center; }
+.game-icon { width: 3rem; height: 3rem; object-fit: cover; display: flex; align-items: center; justify-content: center; }
+@media (max-width: 30rem) {
+  .game { grid-template-columns: 3rem 1fr; }
+  .game-emoji { grid-column: 2; }
+}
 .code { font-size: clamp(1.25rem, 6vw, 1.75rem); letter-spacing: .03em; user-select: all; }
 `;
 
