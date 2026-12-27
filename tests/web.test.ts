@@ -354,4 +354,45 @@ describe('games', () => {
     expect(await (await get(cookieOf(await signIn(playing)))).text()).toContain('🎮 Playing Smash');
     expect(await (await get(cookieOf(await signIn({ ...playing, lastRequestedEmoji: ':mushroom:' })))).text()).toContain(':mushroom: Playing Smash');
   });
+
+  describe('with lots of games', () => {
+    const many = Array.from({ length: 70 }, (_, i) => ({ id: `g${i}`, name: `Game ${i}`, hasIcon: false }));
+    const idsIn = (body: string) => [...body.matchAll(/<input[^>]* id="e-(g\d+)"/g)].map((m) => m[1]);
+    let cookie: string;
+    beforeEach(async () => {
+      t.store.listGames.mockReturnValue([...many, { id: 'g99', name: 'Pokémon Violet', hasIcon: false }]);
+      t.store.getEmojis.mockReturnValue(new Map([['g50', { emoji: ':a:', rejected: false }]]));
+      cookie = cookieOf(await signIn({ state: 'connected' }));
+    });
+    const page = async (path: string) => (await get(cookie, path)).text();
+
+    it('shows 30, yours first, then more', async () => {
+      const first = await page('/games');
+      expect(idsIn(first)).toEqual(['g50', ...many.slice(0, 29).map((g) => g.id)]);
+      expect(first).toContain('href="/games?show=60"');
+      expect(idsIn(await page('/games?show=60'))).toHaveLength(60);
+      const all = await page('/games?show=90');
+      expect(idsIn(all)).toHaveLength(71);
+      expect(all).not.toContain('show more');
+    });
+    it('ignores a silly count', async () => {
+      for (const show of ['-5', 'x', '0']) expect(idsIn(await page(`/games?show=${show}`))).toHaveLength(30);
+    });
+    it('searches without caring about case or accents', async () => {
+      const body = await page('/games?q=%20pokemon%20');
+      expect(idsIn(body)).toEqual(['g99']);
+      expect(body).toContain('value="pokemon"');
+      expect(await page('/games?q=game')).toContain('href="/games?q=game&amp;show=60"');
+      expect(await page('/games?q=%3Cb%3E')).toContain('nothing called "&lt;b&gt;"');
+    });
+    it('returns to the same place after saving, leaving other games alone', async () => {
+      const res = await post(cookie, '/games', { q: 'game', show: '60', 'e-g1': ':b:' });
+      expect(res.headers.get('location')).toBe('/games?q=game&show=60&saved=1');
+      expect(t.store.setEmoji.mock.calls).toEqual([[KEY, 'g1', ':b:']]);
+    });
+    it('keeps every game that was on the page when one is wrong', async () => {
+      const res = await post(cookie, '/games', { 'e-g69': '🍄', 'e-g3': ':b:' });
+      expect(idsIn(await res.text())).toEqual(['g3', 'g69']);
+    });
+  });
 });

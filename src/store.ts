@@ -54,7 +54,8 @@ export function openStore(path: string, cipher: Cipher): Store {
       name TEXT NOT NULL,
       icon_url TEXT,
       icon_type TEXT,
-      icon BLOB
+      icon BLOB,
+      last_played_at INTEGER NOT NULL
     ) STRICT;
     CREATE TABLE IF NOT EXISTS emojis (
       team_id TEXT NOT NULL,
@@ -125,12 +126,12 @@ export function openStore(path: string, cipher: Cipher): Store {
       db.prepare('DELETE FROM emojis WHERE team_id = ? AND user_id = ?').run(teamId, userId);
       db.prepare('DELETE FROM links WHERE team_id = ? AND user_id = ?').run(teamId, userId);
     },
-    saveGame({ id, name, iconUrl }) {
-      db.prepare(`INSERT INTO games (id, name, icon_url) VALUES (?, ?, ?)
-        ON CONFLICT DO UPDATE SET icon_url = excluded.icon_url
-        WHERE icon IS NULL AND excluded.icon_url IS NOT icon_url`).run(id, name, iconUrl);
+    saveGame({ id, name, iconUrl }, playedAt) {
+      db.prepare(`INSERT INTO games (id, name, icon_url, last_played_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT DO UPDATE SET icon_url = coalesce(excluded.icon_url, icon_url), last_played_at = excluded.last_played_at`)
+        .run(id, name, iconUrl, playedAt);
     },
-    listGames: () => (db.prepare('SELECT id, name, icon IS NOT NULL AS has_icon FROM games ORDER BY name COLLATE NOCASE').all() as Row[])
+    listGames: () => (db.prepare('SELECT id, name, icon IS NOT NULL AS has_icon FROM games ORDER BY last_played_at DESC, name COLLATE NOCASE').all() as Row[])
       .map((row) => ({ id: row.id as string, name: row.name as string, hasIcon: row.has_icon === 1 })),
     gamesWithoutIcon: () => (db.prepare('SELECT id, icon_url FROM games WHERE icon IS NULL AND icon_url IS NOT NULL').all() as Row[])
       .map((row) => ({ id: row.id as string, iconUrl: row.icon_url as string })),

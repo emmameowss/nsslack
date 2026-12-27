@@ -6,7 +6,7 @@ import { html } from 'hono/html';
 import { secureHeaders } from 'hono/secure-headers';
 import { assets } from './assets.js';
 import {
-  accountPage, codePage, confirmPage, emojiErrors, errorPage, gamesPage, layout, messages, notices, signedOutPage, waitingPage, type Html,
+  accountPage, codePage, confirmPage, PAGE_SIZE, emojiErrors, errorPage, gamesPage, gamesUrl, layout, messages, notices, signedOutPage, waitingPage, type Html,
 } from './pages.js';
 import { EMOJI, normalizeEmoji } from './status.js';
 import type { Config, Link, Links, NintendoApi, SlackApi, Store, UserKey, Worker } from './types.js';
@@ -200,12 +200,18 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
   app.get('/games', async (c) => {
     const link = await currentLink(c);
     if (!link) return c.redirect('/');
+    const q = (c.req.query('q') ?? '').trim().slice(0, 100);
+    const show = showOf(c.req.query('show'));
     const emojis = store.getEmojis(keyOf(link));
-    const rows = store.listGames().map((game) => {
+    const found = store.listGames().filter((game) => searchable(game.name).includes(searchable(q)));
+    // Theirs first. Otherwise the order stays.
+    found.sort((a, b) => Number(emojis.has(b.id)) - Number(emojis.has(a.id)));
+    const games = found.slice(0, show).map((game) => {
       const choice = emojis.get(game.id);
       return { ...game, emoji: choice?.emoji ?? '', error: choice?.rejected ? emojiErrors.rejected : undefined };
     });
-    return render(c, 'games', gamesPage(rows, c.req.query('saved') === '1'), { signedIn: true });
+    const saved = c.req.query('saved') === '1';
+    return render(c, 'games', gamesPage({ games, q, show, hasMore: found.length > show, saved }), { signedIn: true });
   });
 
   app.post('/games', async (c) => {
@@ -217,10 +223,11 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const changes: [gameId: string, emoji: string | null][] = [];
     let valid = true;
 
-    const rows = store.listGames().map((game) => {
-      const before = emojis.get(game.id)?.emoji ?? '';
+    const games = store.listGames().flatMap((game) => {
       const input = body[`e-${game.id}`];
-      const typed = typeof input === 'string' ? input.trim() : before;
+      if (typeof input !== 'string') return [];
+      const before = emojis.get(game.id)?.emoji ?? '';
+      const typed = input.trim();
       const emoji = typed ? normalizeEmoji(typed) : EMOJI;
       if (!emoji) {
         valid = false;
@@ -230,10 +237,12 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
       if (after !== before) changes.push([game.id, after || null]);
       return { ...game, emoji: typed };
     });
-    if (!valid) return render(c, 'games', gamesPage(rows), { status: 422, signedIn: true });
+    const q = typeof body.q === 'string' ? body.q.slice(0, 100) : '';
+    const show = showOf(body.show);
+    if (!valid) return render(c, 'games', gamesPage({ games, q, show, hasMore: false }), { status: 422, signedIn: true });
 
     for (const [gameId, emoji] of changes) store.setEmoji(key, gameId, emoji);
-    return c.redirect('/games?saved=1', 303);
+    return c.redirect(gamesUrl(q, show, true), 303);
   });
 
   app.get('/games/:id/icon', (c) => {
@@ -267,3 +276,6 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
 }
 
 const keyOf = ({ teamId, userId }: UserKey): UserKey => ({ teamId, userId });
+const showOf = (value: unknown) => Math.max(PAGE_SIZE, Math.floor(Number(value)) || 0);
+/** So "pokemon" finds "Pokémon". */
+const searchable = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();

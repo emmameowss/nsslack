@@ -99,16 +99,16 @@ describe('config', () => {
 describe('games', () => {
   const smash = { id: 'g1', name: 'Smash', iconUrl: 'https://x.nintendo.net/a' };
 
-  it('lists by name and keeps icons', () => {
+  it('lists the last played first and keeps icons', () => {
     const store = openStore(':memory:', cipher);
-    store.saveGame(smash);
-    store.saveGame({ id: 'g2', name: 'animal crossing', iconUrl: null });
-    store.saveGame(smash);
+    store.saveGame(smash, 1);
+    store.saveGame({ id: 'g2', name: 'animal crossing', iconUrl: null }, 2);
+    store.saveGame({ ...smash, iconUrl: null }, 3);
     expect(store.gamesWithoutIcon()).toEqual([{ id: 'g1', iconUrl: smash.iconUrl }]);
     store.saveIcon('g1', { type: 'image/png', body: new Uint8Array([1, 2]) });
     expect(store.gamesWithoutIcon()).toEqual([]);
     expect(store.listGames()).toEqual([
-      { id: 'g2', name: 'animal crossing', hasIcon: false }, { id: 'g1', name: 'Smash', hasIcon: true },
+      { id: 'g1', name: 'Smash', hasIcon: true }, { id: 'g2', name: 'animal crossing', hasIcon: false },
     ]);
     expect(store.getIcon('g1')).toEqual({ type: 'image/png', body: new Uint8Array([1, 2]) });
     expect(store.getIcon('g2')).toBeNull();

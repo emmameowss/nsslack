@@ -55,7 +55,8 @@ setInterval(() => {
 }, 20_000);
 
 // Swatches in place of real icons. Zelda has none yet.
-const games = ['Animal Crossing: New Horizons', 'Mario Kart World', 'Super Smash Bros. Ultimate', 'The Legend of Zelda: Tears of the Kingdom']
+const games = ['Animal Crossing: New Horizons', 'Mario Kart World', 'Super Smash Bros. Ultimate', 'The Legend of Zelda: Tears of the Kingdom', 'Pokémon Violet',
+  ...Array.from({ length: 70 }, (_, i) => `Made Up Game ${i + 1}`)]
   .map((name, i) => ({ id: `g${i}`, name, hasIcon: i < 3 }));
 const swatch = (i: number) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="hsl(${i * 110} 60% 55%)"/></svg>`;

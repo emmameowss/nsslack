@@ -15,7 +15,7 @@ beforeEach(() => {
 });
 
 it('saves an icon once', async () => {
-  w.store.saveGame({ id: 'g1', name: 'Smash', iconUrl: URL_ });
+  w.store.saveGame({ id: 'g1', name: 'Smash', iconUrl: URL_ }, 1);
   await run();
   await run();
   expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -23,12 +23,12 @@ it('saves an icon once', async () => {
 });
 it.each(['http://a.nintendo.net/x', 'https://evil.example/x', 'https://evilnintendo.net/x', 'https://127.0.0.1/', 'junk'])(
   'never fetches %s', async (iconUrl) => {
-    w.store.saveGame({ id: 'g1', name: 'Smash', iconUrl });
+    w.store.saveGame({ id: 'g1', name: 'Smash', iconUrl }, 1);
     await run();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 it('rejects things that are not images, and retries after an hour', async () => {
-  w.store.saveGame({ id: 'g1', name: 'Smash', iconUrl: URL_ });
+  w.store.saveGame({ id: 'g1', name: 'Smash', iconUrl: URL_ }, 1);
   fetchImpl.mockResolvedValueOnce(new Response('<svg onload=alert(1)>'));
   await run();
   await run();

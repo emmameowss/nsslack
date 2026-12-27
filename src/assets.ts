@@ -145,12 +145,43 @@ setInterval(check, live.dataset.every * 1000);
 document.addEventListener('visibilitychange', check);
 `;
 
+// Adds more games in place, so unsaved emojis aren't lost.
+const gamesJs = `
+const form = document.getElementById('games');
+let unsaved = false;
+form.addEventListener('input', () => { unsaved = true; });
+form.addEventListener('submit', () => { unsaved = false; });
+addEventListener('beforeunload', (event) => { if (unsaved) event.preventDefault(); });
+
+form.addEventListener('click', async (event) => {
+  const more = event.target.closest('#more');
+  if (!more || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  if (more.ariaBusy) return;
+  more.ariaBusy = 'true';
+  try {
+    const res = await fetch(more.href);
+    const next = new DOMParser().parseFromString(await res.text(), 'text/html');
+    const added = [...next.querySelectorAll('.game')].filter((row) => !document.getElementById(row.querySelector('input').id));
+    form.querySelector('ul').append(...added);
+    form.elements.show.value = next.querySelector('[name=show]').value;
+    added[0]?.querySelector('input').focus();
+    const nextMore = next.getElementById('more');
+    if (nextMore) more.replaceWith(nextMore);
+    else more.remove();
+  } catch {
+    location.href = more.href;
+  }
+});
+`;
+
 Object.assign(assets, {
   'bootstrap.css': { type: 'text/css; charset=utf-8', body: read('bootstrap/dist/css/bootstrap.min.css') },
   'app.css': { type: 'text/css; charset=utf-8', body: appCss },
   'theme.js': { type: 'text/javascript; charset=utf-8', body: themeJs },
   'code.js': { type: 'text/javascript; charset=utf-8', body: codeJs },
   'live.js': { type: 'text/javascript; charset=utf-8', body: liveJs },
+  'games.js': { type: 'text/javascript; charset=utf-8', body: gamesJs },
 });
 
 const icons = new Map<string, string>();

@@ -69,7 +69,8 @@ export interface Store {
   updateLink(key: UserKey, patch: LinkPatch): void;
   /** Also deletes their emojis. */
   deleteLink(key: UserKey): void;
-  saveGame(game: SeenGame): void;
+  saveGame(game: SeenGame, playedAt: number): void;
+  /** Last played first. */
   listGames(): { id: string; name: string; hasIcon: boolean }[];
   gamesWithoutIcon(): { id: string; iconUrl: string }[];
   saveIcon(gameId: string, icon: Icon): void;

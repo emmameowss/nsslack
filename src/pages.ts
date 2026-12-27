@@ -8,6 +8,7 @@ export type Html = ReturnType<typeof html>;
 const themeUrl = assetUrl('theme.js');
 const codeUrl = assetUrl('code.js');
 const liveUrl = assetUrl('live.js');
+const gamesJsUrl = assetUrl('games.js');
 const bootstrapUrl = assetUrl('bootstrap.css');
 const appUrl = assetUrl('app.css');
 
@@ -181,6 +182,8 @@ export function accountPage(link: Link, now: number): Html {
     <script src="${liveUrl}"></script>`);
 }
 
+export const PAGE_SIZE = 30;
+
 export interface GameRow {
   id: string;
   name: string;
@@ -210,18 +213,47 @@ function gameRow({ id, name, hasIcon, emoji, error }: GameRow): Html {
     </li>`;
 }
 
-export function gamesPage(games: GameRow[], saved = false): Html {
+interface GamesView {
+  games: GameRow[];
+  q: string;
+  show: number;
+  hasMore: boolean;
+  saved?: boolean;
+}
+
+/** Link back to the same search, showing this many. */
+export function gamesUrl(q: string, show: number, saved = false): string {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (show > PAGE_SIZE) params.set('show', String(show));
+  if (saved) params.set('saved', '1');
+  return params.size ? `/games?${params}` : '/games';
+}
+
+export function gamesPage({ games, q, show, hasMore, saved }: GamesView): Html {
   return html`
     ${saved ? alert('info', html`saved. if you're playing right now, give it a minute`) : ''}
     ${card(html`
       <h1 class="h4">game emojis</h1>
       <p>pick an emoji for each game and it'll show on slack instead of the controller. custom ones work too, just use the name</p>
-      ${games.length
-        ? html`<form method="post" action="/games">
-            <ul class="list-unstyled mb-0">${games.map(gameRow)}</ul>
-            <button class="btn btn-primary w-100 mt-3">save</button>
+      ${games.length || q
+        ? html`<form class="input-group mb-3" method="get" action="/games" role="search">
+            <input class="form-control" type="search" name="q" value="${q}" placeholder="find a game" aria-label="find a game" maxlength="100">
+            <button class="btn btn-outline-secondary">search</button>
           </form>`
-        : html`<p class="mb-0 text-body-secondary">no games yet. play something and it'll show up here</p>`}
+        : ''}
+      ${games.length
+        ? html`<form id="games" method="post" action="/games">
+            <input type="hidden" name="q" value="${q}">
+            <input type="hidden" name="show" value="${show}">
+            <ul class="list-unstyled mb-0">${games.map(gameRow)}</ul>
+            ${hasMore ? html`<a class="btn btn-outline-secondary w-100" id="more" href="${gamesUrl(q, show + PAGE_SIZE)}">show more</a>` : ''}
+            <button class="btn btn-primary w-100 mt-3">save</button>
+          </form>
+          <script src="${gamesJsUrl}"></script>`
+        : q
+          ? html`<p class="mb-0">nothing called "${q}". <a href="/games">see all games</a></p>`
+          : html`<p class="mb-0 text-body-secondary">no games yet. play something and it'll show up here</p>`}
     `)}`;
 }
 
