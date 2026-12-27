@@ -37,6 +37,7 @@ export function layout(o: LayoutOptions, content: Html): Html {
       <a class="navbar-brand fw-medium" href="/">nsslack</a>
       ${o.signedIn
         ? html`<div class="d-flex align-items-center gap-3">
+            <a class="link-body-emphasis text-decoration-none small" href="/">home</a>
             <a class="link-body-emphasis text-decoration-none small" href="/playing">playing</a>
             <a class="link-body-emphasis text-decoration-none small" href="/games">games</a>
             <form method="post" action="/sign-out">
