@@ -72,7 +72,7 @@ export function signedOutPage(notice?: Html): Html {
   return html`
     ${notice ? alert('info', notice) : ''}
     <h1 class="h2 fw-medium">your switch game, on slack</h1>
-    <p class="lead">sets your slack status to whatever you're playing on your switch. yes, everyone on the slack can see it</p>
+    <p class="lead">sets your slack status to whatever you're playing on your switch</p>
     <a class="btn btn-primary btn-lg w-100 mb-4" href="/slack/start">${icon('slack')} sign in with slack</a>
     ${card(html`
       <h2 class="h6">how to set it up</h2>

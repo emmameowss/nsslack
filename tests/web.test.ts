@@ -130,7 +130,7 @@ describe('form protection', () => {
 describe('pages', () => {
   it('shows the signed-out page', async () => {
     const body = await (await t.app.request('/')).text();
-    expect(body).toContain("sets your slack status to whatever you're playing on your switch. yes, everyone on the slack can see it");
+    expect(body).toContain("sets your slack status to whatever you're playing on your switch");
   });
 
   it('asks a new person for their code', async () => {
