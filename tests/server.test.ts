@@ -45,12 +45,11 @@ it('never overlaps ticks, and finishes one before stopping', async () => {
     return [];
   });
   server = await startServer(config, { slack, nintendo, tickMs: 5 });
-  await sleep(150);
+  await vi.waitFor(() => expect(nintendo.listFriends.mock.calls.length).toBeGreaterThan(1), 5000);
   await server.stop();
   server = undefined;
   expect(most).toBe(1);
   expect(running).toBe(0);
-  expect(nintendo.listFriends.mock.calls.length).toBeGreaterThan(1);
 });
 
 it('backs up daily and keeps the newest seven', async () => {

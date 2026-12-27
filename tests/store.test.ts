@@ -144,9 +144,31 @@ describe('games', () => {
     old.updateLink(A, { lastRequested: 'Playing Smash' });
     old.close();
     const db = new DatabaseSync(path);
-    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; DROP TABLE hidden_games; DROP TABLE games; DROP TABLE emojis');
+    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; ALTER TABLE links DROP COLUMN show_playing; DROP TABLE hidden_games; DROP TABLE games; DROP TABLE emojis');
     db.close();
     const store = openStore(path, cipher);
-    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null });
+    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null, showPlaying: false });
   });
+});
+
+it('lists only people who are playing and want to be shown', () => {
+  const store = openStore(':memory:', cipher);
+  store.saveGame({ id: 'g1', name: 'Smash', iconUrl: null }, 1);
+  store.saveGame({ id: 'g2', name: 'ARMS', iconUrl: null }, 1);
+  const playing = { state: 'connected', showPlaying: true, slackName: 'Robin', lastGameId: 'g1', lastExpiresAt: 100 } as const;
+  const add = (userId: string, patch = {}) => {
+    store.saveSignIn({ teamId: 'T1', userId }, 'x');
+    store.updateLink({ teamId: 'T1', userId }, { ...playing, ...patch });
+  };
+  add('yes');
+  add('also', { lastGameId: 'g2', slackAvatarUrl: 'https://a' });
+  add('no', { showPlaying: false });
+  add('paused', { state: 'paused' });
+  add('stopped', { lastGameId: null });
+  add('expired', { lastExpiresAt: 50 });
+  expect(store.listPlaying('T1', 50)).toEqual([
+    { userId: 'also', name: 'Robin', avatarUrl: 'https://a', game: { id: 'g2', name: 'ARMS', hasIcon: false } },
+    { userId: 'yes', name: 'Robin', avatarUrl: null, game: { id: 'g1', name: 'Smash', hasIcon: false } },
+  ]);
+  expect(store.listPlaying('T2', 50)).toEqual([]);
 });

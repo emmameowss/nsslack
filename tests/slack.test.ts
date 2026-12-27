@@ -42,7 +42,7 @@ describe('status', () => {
     const stored = 'Playing Mario &amp; Luigi:tm:';
     reply.body = { ok: true, profile: { status_text: stored, status_emoji: ':video_game:', status_expiration: 1_800_000_000 } };
     const saved = await slack.setStatus('tok', 'Playing Mario & Luigi™', ':video_game:', 1_800_000_000_999);
-    expect(saved).toEqual({ text: stored, emoji: ':video_game:', expiresAt: 1_800_000_000_000 });
+    expect(saved).toMatchObject({ text: stored, emoji: ':video_game:', expiresAt: 1_800_000_000_000 });
     expect(sent().auth).toBe('Bearer tok');
     expect(JSON.parse(sent().form.get('profile')!)).toEqual({
       status_text: 'Playing Mario & Luigi™', status_emoji: ':video_game:', status_expiration: 1_800_000_000,
@@ -58,6 +58,15 @@ describe('status', () => {
     expect((await withUrl(url)).emojiUrl).toBe(url);
     expect((await withUrl('https://evil.example/a.png')).emojiUrl).toBeUndefined();
     expect((await withUrl('junk')).emojiUrl).toBeUndefined();
+  });
+  it('reads their name and picture', async () => {
+    const image_72 = 'https://avatars.slack-edge.com/a_72.png';
+    reply.body = { ok: true, profile: { display_name: 'Rob &amp; Co', real_name: 'Robin', image_72 } };
+    expect(await slack.getStatus('tok')).toMatchObject({ name: 'Rob & Co', avatarUrl: image_72 });
+    reply.body = { ok: true, profile: { display_name: '', real_name: 'Robin', image_72: 'https://evil.example/a.png' } };
+    const plain = await slack.getStatus('tok');
+    expect(plain.name).toBe('Robin');
+    expect(plain.avatarUrl).toBeUndefined();
   });
   it('puts back a status, undoing Slack\'s escaping', async () => {
     reply.body = { ok: true, profile: { status_text: 'R&amp;D &lt;3 &amp;lt;', status_emoji: ':pizza:', status_expiration: 0 } };

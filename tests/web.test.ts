@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EmojiChoice, Link, LookupResult } from '../src/types.js';
+import type { EmojiChoice, Link, LookupResult, Playing, SlackStatus } from '../src/types.js';
 import { createWeb } from '../src/web.js';
 
 const BASE = 'https://status.example.com';
@@ -17,6 +17,8 @@ function setup() {
     getIcon: vi.fn((id: string) => (id === 'g1' ? { type: 'image/png', body: new Uint8Array([1, 2]) } : null)),
     getEmojis: vi.fn(() => new Map<string, EmojiChoice>()),
     setEmoji: vi.fn(),
+    updateLink: vi.fn(),
+    listPlaying: vi.fn((): Playing[] => []),
     getHidden: vi.fn(() => new Set<string>()),
     setHidden: vi.fn(),
   };
@@ -24,6 +26,7 @@ function setup() {
     authorizeUrl: vi.fn((state: string) => `https://slack.com/oauth/v2/authorize?state=${state}`),
     exchangeCode: vi.fn(async () => ({ ...KEY, token: 'xoxp-secret' })),
     revoke: vi.fn(async () => {}),
+    getStatus: vi.fn(async (): Promise<SlackStatus> => ({ text: '', emoji: '', expiresAt: null, name: 'Robin', avatarUrl: 'https://a' })),
   };
   const nintendo = { botFriendCode: vi.fn(async () => '1234-5678-9012') };
   const links = {
@@ -41,7 +44,7 @@ function setup() {
 }
 
 function link(patch: Partial<Link> = {}): Link {
-  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastExpiresAt: null, ...patch };
+  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, slackName: null, slackAvatarUrl: null, lastExpiresAt: null, ...patch };
 }
 
 const cookieOf = (res: Response) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
@@ -413,5 +416,44 @@ describe('games', () => {
       const res = await post(cookie, '/games', { 'e-g69': '🍄', 'e-g3': ':b:' });
       expect(idsIn(await res.text())).toEqual(['g3', 'g69']);
     });
+  });
+});
+
+describe('playing now', () => {
+  const smash = { id: 'g1', name: 'Smash', hasIcon: true };
+
+  it('needs a sign-in', async () => {
+    expect((await get('', '/playing')).headers.get('location')).toBe('/');
+    expect((await post('', '/playing', { show: '1' })).headers.get('location')).toBe('/');
+    expect(t.store.updateLink).not.toHaveBeenCalled();
+  });
+  it('lists people and stays up to date', async () => {
+    t.store.listPlaying.mockReturnValue([{ userId: 'U9', name: '<b>Kim', avatarUrl: 'https://avatars.slack-edge.com/k.png', game: smash }]);
+    const body = await (await get(cookieOf(await signIn({ state: 'connected' })), '/playing')).text();
+    expect(body).toContain('&lt;b&gt;Kim');
+    expect(body).toContain('src="https://avatars.slack-edge.com/k.png"');
+    expect(body).toContain('href="https://slack.com/app_redirect?team=T1&amp;channel=U9"');
+    expect(body).toContain('data-page="playing"');
+    expect(t.store.listPlaying).toHaveBeenCalledWith('T1', NOW);
+  });
+  it('is off until you turn it on', async () => {
+    const cookie = cookieOf(await signIn({ state: 'connected' }));
+    const body = await (await get(cookie, '/playing')).text();
+    expect(body).toContain('nobody');
+    expect(body).toContain('show me here');
+    expect((await post(cookie, '/playing', { show: '1' })).headers.get('location')).toBe('/playing');
+    expect(t.store.updateLink.mock.calls).toEqual([[KEY, { showPlaying: true, slackName: 'Robin', slackAvatarUrl: 'https://a' }]]);
+  });
+  it('forgets your name when you turn it off', async () => {
+    const cookie = cookieOf(await signIn({ state: 'connected', showPlaying: true }));
+    expect(await (await get(cookie, '/playing')).text()).toContain('stop showing me');
+    await post(cookie, '/playing', { show: '0' });
+    expect(t.store.updateLink.mock.calls).toEqual([[KEY, { showPlaying: false, slackName: null, slackAvatarUrl: null }]]);
+  });
+  it('changes nothing if Slack is down', async () => {
+    t.slack.getStatus.mockRejectedValue(new Error('down'));
+    const res = await post(cookieOf(await signIn({ state: 'connected' })), '/playing', { show: '1' });
+    expect(res.status).toBe(502);
+    expect(t.store.updateLink).not.toHaveBeenCalled();
   });
 });

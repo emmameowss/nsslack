@@ -6,9 +6,9 @@ import { html } from 'hono/html';
 import { secureHeaders } from 'hono/secure-headers';
 import { assets } from './assets.js';
 import {
-  accountPage, codePage, confirmPage, PAGE_SIZE, emojiErrors, errorPage, gamesPage, gamesUrl, layout, messages, notices, signedOutPage, waitingPage, type Html,
+  accountPage, codePage, confirmPage, PAGE_SIZE, emojiErrors, errorPage, gamesPage, gamesUrl, layout, playingPage, messages, notices, signedOutPage, waitingPage, type Html,
 } from './pages.js';
-import { EMOJI_HOSTS } from './slack.js';
+import { IMAGE_HOSTS } from './slack.js';
 import { EMOJI, normalizeEmoji } from './status.js';
 import type { Config, Link, Links, NintendoApi, SlackApi, Store, UserKey, Worker } from './types.js';
 
@@ -24,8 +24,8 @@ const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax'
 
 export interface WebDeps {
   config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
-  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden'>;
-  slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke'>;
+  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'listPlaying'>;
+  slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke' | 'getStatus'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
   worker: Pick<Worker, 'health'>;
@@ -81,7 +81,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
       fontSrc: ["'self'"],
       scriptSrc: ["'self'"],
       connectSrc: ["'self'"],
-      imgSrc: ["'self'", 'data:', ...EMOJI_HOSTS],
+      imgSrc: ["'self'", 'data:', ...IMAGE_HOSTS],
       formAction: ["'self'"],
       baseUri: ["'none'"],
       frameAncestors: ["'none'"],
@@ -197,6 +197,29 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
       return c.redirect('/', 303);
     });
   }
+
+  app.get('/playing', async (c) => {
+    const link = await currentLink(c);
+    if (!link) return c.redirect('/');
+    const people = store.listPlaying(link.teamId, now());
+    return render(c, 'playing now', playingPage(people, link), { signedIn: true });
+  });
+
+  app.post('/playing', async (c) => {
+    const link = await currentLink(c);
+    if (!link) return c.redirect('/', 303);
+    if ((await c.req.parseBody()).show !== '1') {
+      store.updateLink(keyOf(link), { showPlaying: false, slackName: null, slackAvatarUrl: null });
+      return c.redirect('/playing', 303);
+    }
+    try {
+      const { name, avatarUrl } = await slack.getStatus(link.slackToken);
+      store.updateLink(keyOf(link), { showPlaying: true, slackName: name ?? null, slackAvatarUrl: avatarUrl ?? null });
+    } catch {
+      return render(c, 'slack broke', errorPage("couldn't get your name from slack", html`try again in a minute`), { status: 502, signedIn: true });
+    }
+    return c.redirect('/playing', 303);
+  });
 
   app.get('/games', async (c) => {
     const link = await currentLink(c);

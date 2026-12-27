@@ -300,6 +300,17 @@ describe('games and emojis', () => {
     await tick();
     expect(statusOf()).toBe('Playing Smash');
   });
+  it('tracks the game being played, and only keeps names of people who are shown', async () => {
+    w.slack.getStatus.mockResolvedValue({ text: '', emoji: '', expiresAt: null, name: 'Robin', avatarUrl: 'https://a' });
+    await tick();
+    expect(w.link()).toMatchObject({ lastGameId: 'g-Smash', slackName: null });
+    w.store.updateLink(U1, { showPlaying: true });
+    await tick(6);
+    expect(w.link()).toMatchObject({ slackName: 'Robin', slackAvatarUrl: 'https://a' });
+    w.play('U1', null);
+    await tick();
+    expect(w.link()).toMatchObject({ lastGameId: null, showPlaying: true });
+  });
   it('switches emoji mid-game', async () => {
     await tick();
     w.store.setEmoji(U1, 'g-Smash', ':mushroom:');

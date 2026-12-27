@@ -5,7 +5,9 @@ const REVOKED = new Set(['token_revoked', 'invalid_auth', 'account_inactive']);
 // Slack escapes these when reading, so undo it before writing.
 const unescape = (text: string) => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 /** Where Slack keeps custom and standard emojis. */
-export const EMOJI_HOSTS = ['https://emoji.slack-edge.com', 'https://a.slack-edge.com'];
+const EMOJI_HOSTS = ['https://emoji.slack-edge.com', 'https://a.slack-edge.com'];
+const AVATAR_HOSTS = ['https://avatars.slack-edge.com', 'https://a.slack-edge.com'];
+export const IMAGE_HOSTS = [...new Set([...EMOJI_HOSTS, ...AVATAR_HOSTS])];
 const TIMEOUT_MS = 15_000;
 
 export class SlackTokenRevoked extends Error {
@@ -30,6 +32,9 @@ interface Reply {
     status_text?: string;
     status_emoji?: string;
     status_expiration?: number;
+    display_name?: string;
+    real_name?: string;
+    image_72?: string;
     status_emoji_display_info?: { display_url?: string }[];
   };
   team?: { id?: string };
@@ -58,12 +63,20 @@ export function createSlackApi(config: SlackConfig, fetchImpl: typeof fetch = fe
   }
 
   const toStatus = ({ profile }: Reply): SlackStatus => {
-    const url = URL.parse(profile?.status_emoji_display_info?.[0]?.display_url ?? '');
+    const from = (hosts: string[], link = '') => {
+      const url = URL.parse(link);
+      return url && hosts.includes(url.origin) ? url.href : undefined;
+    };
+    const emojiUrl = from(EMOJI_HOSTS, profile?.status_emoji_display_info?.[0]?.display_url);
+    const avatarUrl = from(AVATAR_HOSTS, profile?.image_72);
+    const name = unescape(profile?.display_name || profile?.real_name || '');
     return {
       text: profile?.status_text ?? '',
       emoji: profile?.status_emoji ?? '',
       expiresAt: profile?.status_expiration ? profile.status_expiration * 1000 : null,
-      ...(url && EMOJI_HOSTS.includes(url.origin) ? { emojiUrl: url.href } : {}),
+      ...(emojiUrl && { emojiUrl }),
+      ...(name && { name }),
+      ...(avatarUrl && { avatarUrl }),
     };
   };
 

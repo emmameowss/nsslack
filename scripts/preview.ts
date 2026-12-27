@@ -68,6 +68,12 @@ const app = createWeb({
   config: { baseUrl, sessionSecret: 'preview-only', slackTeamId: KEY.teamId, sourceUrl: 'https://github.com' },
   store: {
     getLink: () => link,
+    updateLink: (_key, p) => patch(p),
+    listPlaying: () => [
+      { userId: 'U2', name: 'Kim', avatarUrl: null, game: games[1]! },
+      ...(link?.showPlaying && link.lastRequested ? [{ userId: 'U1', name: 'Robin', avatarUrl: link.slackAvatarUrl, game: games[1]! }] : []),
+      { userId: 'U3', name: 'Ash', avatarUrl: null, game: games[4]! },
+    ],
     listGames: () => games,
     getHidden: () => hidden,
     setHidden: (_key, id, hide) => void (hide ? hidden.add(id) : hidden.delete(id)),
@@ -78,13 +84,17 @@ const app = createWeb({
       else emojis.delete(id);
     },
     saveSignIn: () => {
-      link ??= { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastExpiresAt: null };
+      link ??= { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, slackName: null, slackAvatarUrl: null, lastExpiresAt: null };
     },
   },
   slack: {
     authorizeUrl: (state) => `/slack/callback?code=preview&state=${state}`,
     exchangeCode: async () => ({ ...KEY, token: 'preview' }),
     revoke: async () => {},
+    getStatus: async () => ({
+      text: '', emoji: '', expiresAt: null, name: 'Robin',
+      avatarUrl: 'https://a.slack-edge.com/production-standard-emoji-assets/14.0/apple-large/1f344.png',
+    }),
   },
   nintendo: { botFriendCode: async () => '1234-5678-9012' },
   links,

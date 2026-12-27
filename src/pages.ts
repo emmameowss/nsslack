@@ -1,7 +1,7 @@
 import { html } from 'hono/html';
 import { assetUrl, icon } from './assets.js';
 import { EMOJI } from './status.js';
-import type { Link } from './types.js';
+import type { Link, Playing } from './types.js';
 
 export type Html = ReturnType<typeof html>;
 
@@ -37,6 +37,7 @@ export function layout(o: LayoutOptions, content: Html): Html {
       <a class="navbar-brand fw-medium" href="/">nsslack</a>
       ${o.signedIn
         ? html`<div class="d-flex align-items-center gap-3">
+            <a class="link-body-emphasis text-decoration-none small" href="/playing">playing</a>
             <a class="link-body-emphasis text-decoration-none small" href="/games">games</a>
             <form method="post" action="/sign-out">
               <button class="btn btn-sm btn-outline-secondary">sign out</button>
@@ -201,12 +202,45 @@ export const emojiErrors = {
   rejected: html`slack doesn't have that emoji, so you got the controller`,
 };
 
+const gameIcon = ({ id, hasIcon }: { id: string; hasIcon: boolean }) => hasIcon
+  ? html`<img class="game-icon rounded" src="/games/${id}/icon" alt="" loading="lazy">`
+  : html`<span class="game-icon rounded bg-body-tertiary border text-body-secondary">${icon('controller')}</span>`;
+
+export function playingPage(people: Playing[], { teamId, showPlaying }: Link): Html {
+  const person = ({ userId, name, avatarUrl, game }: Playing) => html`
+    <li class="d-flex align-items-center gap-3 border-top py-3">
+      ${gameIcon(game)}
+      <div class="text-break">
+        <div>
+          ${avatarUrl ? html`<img class="avatar rounded" src="${avatarUrl}" alt="">` : ''}
+          <a href="https://slack.com/app_redirect?${new URLSearchParams({ team: teamId, channel: userId }).toString()}">${name}</a>
+        </div>
+        <div class="small text-body-secondary">${game.name}</div>
+      </div>
+    </li>`;
+
+  return card(html`
+    <h1 class="h4">playing now</h1>
+    <div id="live" data-page="playing" data-every="10">
+      ${people.length
+        ? html`<ul class="list-unstyled mb-0">${people.map(person)}</ul>`
+        : html`<p class="text-body-secondary">nobody right now, or they're not showing it</p>`}
+    </div>
+    <form class="border-top pt-3" method="post" action="/playing">
+      <p class="small text-body-secondary">${showPlaying
+        ? "you're on this page when you play something. games you hide don't show up"
+        : "you're not on this page. if you turn it on, anyone signed in here can see your name and what you're playing"}</p>
+      <button class="btn ${showPlaying ? 'btn-outline-secondary' : 'btn-primary'} w-100" name="show" value="${showPlaying ? '0' : '1'}">
+        ${showPlaying ? 'stop showing me' : 'show me here'}
+      </button>
+    </form>
+    <script src="${liveUrl}"></script>`);
+}
+
 function gameRow({ id, name, hasIcon, hidden, emoji, error }: GameRow): Html {
   return html`
     <li class="game border-top py-3">
-      ${hasIcon
-        ? html`<img class="game-icon rounded" src="/games/${id}/icon" alt="" loading="lazy">`
-        : html`<span class="game-icon rounded bg-body-tertiary border text-body-secondary">${icon('controller')}</span>`}
+      ${gameIcon({ id, hasIcon })}
       <div>
         <label class="text-break" for="e-${id}">${name}</label>
         <div class="form-check small text-body-secondary mb-0">

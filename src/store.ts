@@ -14,6 +14,10 @@ const COLUMNS = {
   lastRequested: 'last_requested',
   lastRequestedEmoji: 'last_requested_emoji',
   lastEmojiUrl: 'last_emoji_url',
+  lastGameId: 'last_game_id',
+  showPlaying: 'show_playing',
+  slackName: 'slack_name',
+  slackAvatarUrl: 'slack_avatar_url',
   lastText: 'last_text',
   lastEmoji: 'last_emoji',
   lastExpiresAt: 'last_expires_at',
@@ -42,6 +46,10 @@ export function openStore(path: string, cipher: Cipher): Store {
       last_requested TEXT,
       last_requested_emoji TEXT,
       last_emoji_url TEXT,
+      last_game_id TEXT,
+      show_playing INTEGER NOT NULL DEFAULT 0,
+      slack_name TEXT,
+      slack_avatar_url TEXT,
       last_text TEXT,
       last_emoji TEXT,
       last_expires_at INTEGER,
@@ -76,7 +84,11 @@ export function openStore(path: string, cipher: Cipher): Store {
   `);
   // Added after launch.
   const columns = db.prepare("SELECT name FROM pragma_table_info('links')").all().map((row) => row.name);
-  for (const column of ['last_requested_emoji TEXT', 'last_emoji_url TEXT']) {
+  const added = [
+    'last_requested_emoji TEXT', 'last_emoji_url TEXT', 'last_game_id TEXT',
+    'show_playing INTEGER NOT NULL DEFAULT 0', 'slack_name TEXT', 'slack_avatar_url TEXT',
+  ];
+  for (const column of added) {
     if (!columns.includes(column.split(' ')[0]!)) db.exec(`ALTER TABLE links ADD COLUMN ${column}`);
   }
 
@@ -104,6 +116,10 @@ export function openStore(path: string, cipher: Cipher): Store {
     lastRequested: row.last_requested as string | null,
     lastRequestedEmoji: row.last_requested_emoji as string | null,
     lastEmojiUrl: row.last_emoji_url as string | null,
+    lastGameId: row.last_game_id as string | null,
+    showPlaying: row.show_playing === 1,
+    slackName: row.slack_name as string | null,
+    slackAvatarUrl: row.slack_avatar_url as string | null,
     lastText: row.last_text as string | null,
     lastEmoji: row.last_emoji as string | null,
     lastExpiresAt: row.last_expires_at as number | null,
@@ -127,7 +143,10 @@ export function openStore(path: string, cipher: Cipher): Store {
     updateLink({ teamId, userId }, patch) {
       const entries = (Object.keys(COLUMNS) as (keyof LinkPatch)[])
         .filter((name) => patch[name] !== undefined)
-        .map((name) => [COLUMNS[name], name === 'slackToken' ? cipher.encrypt(patch.slackToken!) : patch[name]!] as const);
+        .map((name) => {
+          const value = name === 'slackToken' ? cipher.encrypt(patch.slackToken!) : patch[name]!;
+          return [COLUMNS[name], typeof value === 'boolean' ? Number(value) : value] as const;
+        });
       if (!entries.length) return;
       db.prepare(`UPDATE links SET ${entries.map(([column]) => `${column} = ?`).join(', ')} WHERE team_id = ? AND user_id = ?`)
         .run(...entries.map(([, value]) => value), teamId, userId);
@@ -136,6 +155,18 @@ export function openStore(path: string, cipher: Cipher): Store {
       db.prepare('DELETE FROM emojis WHERE team_id = ? AND user_id = ?').run(teamId, userId);
       db.prepare('DELETE FROM hidden_games WHERE team_id = ? AND user_id = ?').run(teamId, userId);
       db.prepare('DELETE FROM links WHERE team_id = ? AND user_id = ?').run(teamId, userId);
+    },
+    listPlaying(teamId, now) {
+      const rows = db.prepare(`SELECT user_id, slack_name, slack_avatar_url, id, name, icon IS NOT NULL AS has_icon
+        FROM links JOIN games ON id = last_game_id
+        WHERE team_id = ? AND state = 'connected' AND show_playing = 1 AND last_expires_at > ?
+        ORDER BY name COLLATE NOCASE, slack_name COLLATE NOCASE`).all(teamId, now) as Row[];
+      return rows.map((row) => ({
+        userId: row.user_id as string,
+        name: (row.slack_name as string | null) ?? 'someone',
+        avatarUrl: row.slack_avatar_url as string | null,
+        game: { id: row.id as string, name: row.name as string, hasIcon: row.has_icon === 1 },
+      }));
     },
     saveGame({ id, name, iconUrl }, playedAt) {
       db.prepare(`INSERT INTO games (id, name, icon_url, last_played_at) VALUES (?, ?, ?, ?)

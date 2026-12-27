@@ -30,6 +30,11 @@ export interface Link extends UserKey {
   lastRequested: string | null;
   lastRequestedEmoji: string | null;
   lastEmojiUrl: string | null;
+  lastGameId: string | null;
+  /** They chose to be on the playing page. Name and picture are only kept if so. */
+  showPlaying: boolean;
+  slackName: string | null;
+  slackAvatarUrl: string | null;
   /** What Slack stored, which can differ. */
   lastText: string | null;
   lastEmoji: string | null;
@@ -61,6 +66,13 @@ export interface EmojiChoice {
   rejected: boolean;
 }
 
+export interface Playing {
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+  game: { id: string; name: string; hasIcon: boolean };
+}
+
 export interface Store {
   getLink(key: UserKey): Link | null;
   getLinkByNsaId(nsaId: string): Link | null;
@@ -70,6 +82,8 @@ export interface Store {
   updateLink(key: UserKey, patch: LinkPatch): void;
   /** Also deletes their emojis and hidden games. */
   deleteLink(key: UserKey): void;
+  /** People playing now who chose to be shown, by game. */
+  listPlaying(teamId: string, now: number): Playing[];
   saveGame(game: SeenGame, playedAt: number): void;
   /** Last played first. */
   listGames(): { id: string; name: string; hasIcon: boolean }[];
@@ -97,6 +111,9 @@ export interface SlackStatus {
   expiresAt: number | null;
   /** The emoji's picture, if Slack said. */
   emojiUrl?: string;
+  /** Whose status it is. */
+  name?: string;
+  avatarUrl?: string;
 }
 
 export interface SlackApi {

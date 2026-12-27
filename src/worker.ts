@@ -71,6 +71,9 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     } else if (isEmpty(current) && !last) {
       store.updateLink(link, { savedText: null, savedEmoji: null, savedExpiresAt: null });
     }
+    if (current.name && store.getLink(link)?.showPlaying) {
+      store.updateLink(link, { slackName: current.name, slackAvatarUrl: current.avatarUrl ?? null });
+    }
     const expiresAt = now() + STATUS_TTL_MS;
     let used = emoji;
     let stored: SlackStatus;
@@ -85,7 +88,8 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     let { emojiUrl } = stored;
     if (used !== EMOJI && !emojiUrl) emojiUrl = (await slack.getStatus(link.slackToken).catch(() => null))?.emojiUrl;
     store.updateLink(link, {
-      lastRequested: plan.text, lastRequestedEmoji: used, lastEmojiUrl: emojiUrl ?? null, lastText: stored.text, lastEmoji: stored.emoji, lastExpiresAt: expiresAt,
+      lastRequested: plan.text, lastRequestedEmoji: used, lastEmojiUrl: emojiUrl ?? null,
+      lastGameId: presence.playing ? presence.gameId : null, lastText: stored.text, lastEmoji: stored.emoji, lastExpiresAt: expiresAt,
     });
   }
 
