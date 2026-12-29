@@ -146,10 +146,11 @@ describe('games', () => {
     old.updateLink(A, { lastRequested: 'Playing Smash' });
     old.close();
     const db = new DatabaseSync(path);
-    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; ALTER TABLE links DROP COLUMN show_playing; DROP TABLE hidden_games; DROP TABLE games; DROP TABLE emojis');
+    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; ALTER TABLE links DROP COLUMN show_playing; ALTER TABLE links DROP COLUMN show_history; DROP TABLE play_sessions; DROP TABLE game_totals; DROP TABLE hidden_games; DROP TABLE games; DROP TABLE emojis');
     db.close();
     const store = openStore(path, cipher);
-    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null, showPlaying: false });
+    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null, showPlaying: false, showHistory: false });
+    expect(store.getHistory(A, 'owner').sessions).toEqual([]);
   });
 });
 
@@ -173,4 +174,69 @@ it('lists only people who are playing and want to be shown', () => {
     { name: 'Robin', avatarUrl: null, game: { id: 'g1', name: 'Smash', hasIcon: false } },
   ]);
   expect(store.listPlaying('T2', 50)).toEqual([]);
+});
+
+describe('history', () => {
+  const T = 1_800_000_000_000;
+  const open = () => {
+    const store = openStore(':memory:', cipher);
+    for (const k of [A, B]) store.saveSignIn(k, 'x');
+    for (const id of ['g1', 'g2']) store.saveGame({ id, name: id.toUpperCase(), iconUrl: null }, T);
+    return store;
+  };
+  const session = (gameId: string, startedAt: number) => ({ gameId, startedAt, lastSeenAt: startedAt + 60_000, approximate: false });
+
+  it('saves, updates and ends sessions per person', () => {
+    const store = open();
+    store.startSession(A, session('g1', T));
+    const { id } = store.latestSession(A)!;
+    store.updateSession(id, { lastSeenAt: T + 120_000, approximate: true });
+    store.endSession(A);
+    expect(store.latestSession(A)).toEqual({ id, gameId: 'g1', startedAt: T, lastSeenAt: T + 120_000, endedAt: T + 120_000, approximate: true, final: true });
+    expect(store.latestSession(B)).toBeNull();
+  });
+  it('can reopen a session', () => {
+    const store = open();
+    store.startSession(A, session('g1', T));
+    const { id } = store.latestSession(A)!;
+    store.updateSession(id, { endedAt: T + 60_000 });
+    store.updateSession(id, { endedAt: null });
+    expect(store.latestSession(A)).toMatchObject({ endedAt: null, final: false });
+  });
+  it('leaves hidden games out for others only', () => {
+    const store = open();
+    store.startSession(A, session('g1', T));
+    store.startSession(A, session('g2', T + 120_000));
+    for (const id of ['g1', 'g2']) store.saveTotal(A, id, { minutes: 90, firstPlayedAt: T });
+    store.setHidden(A, 'g1', true);
+    const games = (viewer: 'owner' | 'others') => store.getHistory(A, viewer).sessions.map((s) => s.game.name);
+    expect(games('owner')).toEqual(['G1', 'G2']);
+    expect(games('others')).toEqual(['G2']);
+    expect([...store.getHistory(A, 'others').totals.keys()]).toEqual(['g2']);
+  });
+  it('drops a total that became hidden, but not the first-played date', () => {
+    const store = open();
+    store.saveTotal(A, 'g1', { minutes: 90, firstPlayedAt: T });
+    store.saveTotal(A, 'g1', { minutes: null, firstPlayedAt: null });
+    expect(store.getHistory(A, 'owner').totals.get('g1')).toEqual({ minutes: null, firstPlayedAt: T });
+  });
+  it('lists only people who share, in that workspace', () => {
+    const store = open();
+    expect(store.getLink(A)!.showHistory).toBe(false);
+    expect(store.listSharing('T1')).toEqual([]);
+    store.updateLink(B, { showHistory: true, slackName: 'Kim' });
+    expect(store.listSharing('T1')).toEqual([{ userId: 'U2', name: 'Kim', avatarUrl: null }]);
+    expect(store.listSharing('T2')).toEqual([]);
+  });
+  it('is deleted with the person', () => {
+    const store = open();
+    for (const k of [A, B]) {
+      store.startSession(k, session('g1', T));
+      store.saveTotal(k, 'g1', { minutes: 90, firstPlayedAt: T });
+    }
+    store.deleteLink(A);
+    expect(store.getHistory(A, 'owner')).toEqual({ sessions: [], totals: new Map() });
+    expect(store.getHistory(B, 'owner')).toMatchObject({ sessions: [{ gameId: 'g1' }] });
+    expect(store.getHistory(B, 'owner').totals.size).toBe(1);
+  });
 });

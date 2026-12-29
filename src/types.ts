@@ -31,8 +31,11 @@ export interface Link extends UserKey {
   lastRequestedEmoji: string | null;
   lastEmojiUrl: string | null;
   lastGameId: string | null;
-  /** They chose to be on the playing page. Name and picture are only kept if so. */
+  /** They chose to be on the playing page. */
   showPlaying: boolean;
+  /** They let others see their history. */
+  showHistory: boolean;
+  /** Only kept while they show one of those. */
   slackName: string | null;
   slackAvatarUrl: string | null;
   /** What Slack stored, which can differ. */
@@ -78,6 +81,25 @@ export interface Playing {
   game: Game;
 }
 
+export interface GameTotal {
+  /** Null if Nintendo didn't say. */
+  minutes: number | null;
+  firstPlayedAt: number | null;
+}
+
+export interface HistoryData {
+  /** Oldest first. */
+  sessions: (PlaySession & { game: Game })[];
+  /** Nintendo's all-time totals, by game ID. */
+  totals: Map<string, GameTotal>;
+}
+
+export interface Sharer {
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
 export interface Store {
   getLink(key: UserKey): Link | null;
   getLinkByNsaId(nsaId: string): Link | null;
@@ -85,7 +107,7 @@ export interface Store {
   /** Creates a new link, or only replaces the token. */
   saveSignIn(key: UserKey, slackToken: string): void;
   updateLink(key: UserKey, patch: LinkPatch): void;
-  /** Also deletes their emojis and hidden games. */
+  /** Also deletes their emojis, hidden games and history. */
   deleteLink(key: UserKey): void;
   /** People playing now who chose to be shown, by game. */
   listPlaying(teamId: string, now: number): Playing[];
@@ -104,6 +126,16 @@ export interface Store {
   /** IDs of games they don't want shown. */
   getHidden(key: UserKey): Set<string>;
   setHidden(key: UserKey, gameId: string, hidden: boolean): void;
+  latestSession(key: UserKey): PlaySession | null;
+  startSession(key: UserKey, session: NewSession): void;
+  updateSession(id: number, patch: SessionPatch): void;
+  /** Ends the newest session for good, at its last-seen time. */
+  endSession(key: UserKey): void;
+  saveTotal(key: UserKey, gameId: string, total: GameTotal): void;
+  /** For others, hidden games are left out. */
+  getHistory(key: UserKey, viewer: 'owner' | 'others'): HistoryData;
+  /** People who let others see their history, by name. */
+  listSharing(teamId: string): Sharer[];
   getSecret(name: SecretName): string | null;
   setSecret(name: SecretName, value: string | null): void;
   backup(path: string): Promise<void>;
