@@ -1,6 +1,7 @@
 import { html } from 'hono/html';
 import { assetUrl, icon } from './assets.js';
 import { formatDuration, type HistoryView, type SessionView, type Zone } from './history.js';
+import type { Sharer } from './types.js';
 import { card, gameIcon, type Html } from './pages.js';
 
 const historyUrl = assetUrl('history.js');
@@ -14,6 +15,10 @@ export interface HistoryPageOptions {
   zoneKnown: boolean;
   basePath: string;
   now: number;
+  /** Null on your own page. */
+  owner: string | null;
+  /** Null on someone else's. */
+  sharing: { on: boolean; people: Sharer[] } | null;
 }
 
 const dateText = (date: string, options: Intl.DateTimeFormatOptions) =>
@@ -29,7 +34,25 @@ function changeText({ change, isCurrent }: HistoryView): string {
   return `${formatDuration(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than ${than}`;
 }
 
-export function historyPage({ view, zone, zoneKnown, basePath, now }: HistoryPageOptions): Html {
+const sharingCards = ({ on, people }: { on: boolean; people: Sharer[] }) => html`
+  ${people.length ? html`<div class="mt-3">${card(html`
+    <h2 class="h6">people</h2>
+    <ul class="list-unstyled mb-0">${people.map(({ userId, name, avatarUrl }) => html`
+      <li class="py-1 text-break">${avatarUrl ? html`<img class="avatar rounded" src="${avatarUrl}" alt="">` : ''}
+        <a href="/history/${encodeURIComponent(userId)}">${name}</a></li>`)}
+    </ul>`)}</div>` : ''}
+  <div class="mt-3">${card(html`
+    <h2 class="h6">sharing</h2>
+    <form method="post" action="/history">
+      <p class="small text-body-secondary">${on
+        ? "anyone signed in here can see this. hidden games don't show up"
+        : 'only you can see this. if you turn sharing on, anyone signed in here can see your name, your games and exactly when you played, including everything so far. hidden games stay hidden'}</p>
+      <button class="btn ${on ? 'btn-outline-secondary' : 'btn-primary'} w-100" name="show" value="${on ? '0' : '1'}">
+        ${on ? 'stop sharing' : 'let others see my history'}
+      </button>
+    </form>`)}</div>`;
+
+export function historyPage({ view, zone, zoneKnown, basePath, now, owner, sharing }: HistoryPageOptions): Html {
   const { days, games, trends, game } = view;
   const url = (o: { week?: string | null; game?: string | null }) => {
     const params = new URLSearchParams();
@@ -37,6 +60,7 @@ export function historyPage({ view, zone, zoneKnown, basePath, now }: HistoryPag
     if (o.game) params.set('game', o.game);
     return params.size ? `${basePath}?${params}` : basePath;
   };
+  const heading = owner ? html`${owner}'s history` : 'history';
   const week = view.isCurrent ? null : view.week;
   const gameId = game?.game.id;
   const most = Math.max(...days.map((day) => day.total));
@@ -58,11 +82,11 @@ export function historyPage({ view, zone, zoneKnown, basePath, now }: HistoryPag
     </li>`;
 
   const summary = html`
-    <h1 class="h4">${game ? game.game.name : 'history'}</h1>
+    <h1 class="h4">${game ? game.game.name : heading}</h1>
     ${game
       ? html`<p class="small text-body-secondary">${game.firstPlayedAt
           ? `first played ${dateText(zone.dateOf(game.firstPlayedAt), { day: 'numeric', month: 'short', year: 'numeric' })} · `
-          : ''}<a href="${url({ week })}">all games</a></p>`
+          : ''}<a href="${url({ week })}">${owner ? html`all of ${owner}'s games` : 'all games'}</a></p>`
       : ''}
     <nav class="d-flex justify-content-between align-items-center small my-3" aria-label="weeks">
       <span class="week-link">${view.previous ? html`<a href="${url({ week: view.previous, game: gameId })}" aria-label="week before">${icon('chevron-left')}</a>` : ''}</span>
@@ -84,7 +108,7 @@ export function historyPage({ view, zone, zoneKnown, basePath, now }: HistoryPag
   const isEmpty = !games.length;
   return html`
     ${card(isEmpty
-      ? html`<h1 class="h4">history</h1><p class="mb-0 text-body-secondary">nothing yet. play something and it'll show up here</p>`
+      ? html`<h1 class="h4">${heading}</h1><p class="mb-0 text-body-secondary">nothing yet${owner ? '' : ". play something and it'll show up here"}</p>`
       : summary)}
     ${isEmpty ? '' : html`
       <div class="mt-3">${card(html`
@@ -102,12 +126,12 @@ export function historyPage({ view, zone, zoneKnown, basePath, now }: HistoryPag
           <thead><tr>
             <th class="fw-normal text-body-secondary" scope="col">game</th>
             <th class="fw-normal text-body-secondary text-end text-nowrap" scope="col">${view.isCurrent ? 'this week' : 'that week'}</th>
-            <th class="fw-normal text-body-secondary text-end text-nowrap" scope="col">all time</th>
+            <th class="fw-normal text-body-secondary text-end text-nowrap ps-4" scope="col">all time</th>
           </tr></thead>
           <tbody>${games.map((g) => html`<tr>
             <th class="fw-normal text-break" scope="row"><a class="link-body-emphasis text-decoration-none" href="${url({ week, game: g.game.id })}">${g.game.name}</a></th>
             <td class="text-end text-nowrap">${g.week ? formatDuration(g.week) : '–'}</td>
-            <td class="text-end text-nowrap">${formatDuration(g.allTime)}${g.sinceRecording ? '*' : ''}</td>
+            <td class="text-end text-nowrap ps-4">${formatDuration(g.allTime)}${g.sinceRecording ? '*' : ''}</td>
           </tr>`)}</tbody>
         </table>
         ${games.some((g) => g.sinceRecording) ? html`<p class="small text-body-secondary mt-2 mb-0">* only what nsslack has seen</p>` : ''}`)}</div>
@@ -118,5 +142,6 @@ export function historyPage({ view, zone, zoneKnown, basePath, now }: HistoryPag
           <dt class="fw-normal text-body-secondary">longest session</dt><dd class="mb-0 text-end">${formatDuration(trends.longest)}</dd>
           <dt class="fw-normal text-body-secondary">average session</dt><dd class="mb-0 text-end">${formatDuration(trends.average)}</dd>
         </dl>`)}</div>` : ''}`}
+    ${sharing ? sharingCards(sharing) : ''}
     <script src="${historyUrl}"></script>`;
 }

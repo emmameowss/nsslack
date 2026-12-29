@@ -545,4 +545,11 @@ describe('history', () => {
     await tick();
     expect([sessions('U1').length, sessions('U2').length]).toEqual([0, 1]);
   });
+  it('refreshes the name of someone sharing only their history', async () => {
+    w.store.updateLink(key('U1'), { showHistory: true });
+    w.slack.getStatus.mockResolvedValue({ text: '', emoji: '', expiresAt: null, name: 'Robin' });
+    w.play('U1', 'Smash');
+    await tick();
+    expect(w.link()).toMatchObject({ slackName: 'Robin' });
+  });
 });

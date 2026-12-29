@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EmojiChoice, HistoryData, Link, LookupResult, Playing, PlaySession, SlackStatus } from '../src/types.js';
+import type { EmojiChoice, HistoryData, Link, LookupResult, Playing, PlaySession, Sharer, SlackStatus } from '../src/types.js';
 import { createWeb } from '../src/web.js';
 
 const BASE = 'https://status.example.com';
@@ -22,6 +22,7 @@ function setup() {
     listPlaying: vi.fn((): Playing[] => []),
     getHidden: vi.fn(() => new Set<string>()),
     setHidden: vi.fn(),
+    listSharing: vi.fn((): Sharer[] => []),
     getHistory: vi.fn((): HistoryData => ({ sessions: [], totals: new Map() })),
   };
   const slack = {
@@ -526,5 +527,54 @@ describe('history', () => {
     t.store.getHistory.mockReturnValue(played());
     expect((await page('/history?game=nope')).status).toBe(404);
     expect((await page('/history?week=2026-99-99')).status).toBe(200);
+  });
+
+  describe('sharing', () => {
+    const kim = (patch: Partial<Link> = {}) => t.db.set('U2', link({ userId: 'U2', state: 'connected', slackName: 'Kim', ...patch }));
+
+    it('is off by default and gives the same 404 as nobody', async () => {
+      const cookie = cookieOf(await signIn({ state: 'connected' }));
+      kim();
+      const [off, nobody] = await Promise.all([get(cookie, '/history/U2'), get(cookie, '/history/U9')]);
+      expect([off.status, nobody.status]).toEqual([404, 404]);
+      expect(await off.text()).toBe(await nobody.text());
+      expect(t.store.getHistory).not.toHaveBeenCalled();
+    });
+    it('shows a shared history without hidden games or controls', async () => {
+      const cookie = cookieOf(await signIn({ state: 'connected' }));
+      kim({ showHistory: true });
+      t.store.getHistory.mockReturnValue(played());
+      const text = await (await get(cookie, '/history/U2')).text();
+      expect(t.store.getHistory).toHaveBeenCalledWith({ teamId: 'T1', userId: 'U2' }, 'others');
+      expect(text).toContain("Kim's history</h1>");
+      expect(text).toContain('/history/U2?game=g1');
+      expect(text).not.toContain('name="show"');
+      expect((await get(cookie, '/history/U2?game=hidden')).status).toBe(404);
+    });
+    it('lists other people who share', async () => {
+      t.store.listSharing.mockReturnValue([{ userId: 'U1', name: 'Robin', avatarUrl: null }, { userId: 'U2', name: 'Kim', avatarUrl: null }]);
+      const text = await (await page()).text();
+      expect(text).toContain('href="/history/U2"');
+      expect(text).not.toContain('href="/history/U1"');
+    });
+    it('turns on with your name, or changes nothing if Slack is down', async () => {
+      const cookie = cookieOf(await signIn({ state: 'connected' }));
+      await post(cookie, '/history', { show: '1' });
+      expect(t.store.updateLink).toHaveBeenCalledWith(KEY, { showHistory: true, slackName: 'Robin', slackAvatarUrl: 'https://a' });
+      t.store.updateLink.mockClear();
+      t.slack.getStatus.mockRejectedValue(new Error('down'));
+      expect((await post(cookie, '/history', { show: '1' })).status).toBe(502);
+      expect(t.store.updateLink).not.toHaveBeenCalled();
+    });
+    it.each([
+      ['/history', { showHistory: true, showPlaying: true }, { showHistory: false }],
+      ['/history', { showHistory: true }, { showHistory: false, slackName: null, slackAvatarUrl: null }],
+      ['/playing', { showHistory: true, showPlaying: true }, { showPlaying: false }],
+      ['/playing', { showPlaying: true }, { showPlaying: false, slackName: null, slackAvatarUrl: null }],
+    ])('turning off %s with %o keeps the name only if still needed', async (path, before, change) => {
+      const cookie = cookieOf(await signIn({ state: 'connected', ...before }));
+      await post(cookie, path, { show: '0' });
+      expect(t.store.updateLink).toHaveBeenCalledWith(KEY, change);
+    });
   });
 });

@@ -26,7 +26,7 @@ const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax'
 
 export interface WebDeps {
   config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
-  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'listPlaying' | 'getGame' | 'getHistory'>;
+  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'listPlaying' | 'getGame' | 'getHistory' | 'listSharing'>;
   slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke' | 'getStatus'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
@@ -50,14 +50,22 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
 
   const renderNotFound = (c: Context) => render(c, 'not found', errorPage('404', html`there's nothing here`), { status: 404 });
 
-  function renderHistory(c: Context, owner: Link) {
+  function renderHistory(c: Context, owner: Link, viewer: Link) {
+    const isOwn = owner.userId === viewer.userId;
     const theirs = createZone(getCookie(c, 'tz') ?? '');
     const zone = theirs ?? createZone('UTC')!;
-    const view = buildHistory(store.getHistory(keyOf(owner), 'owner'), {
+    const view = buildHistory(store.getHistory(keyOf(owner), isOwn ? 'owner' : 'others'), {
       now: now(), zone, week: c.req.query('week'), gameId: c.req.query('game'),
     });
     if (!view) return renderNotFound(c);
-    return render(c, 'history', historyPage({ view, zone, zoneKnown: theirs !== null, basePath: '/history', now: now() }), { signedIn: true });
+    const name = isOwn ? null : owner.slackName ?? 'someone';
+    return render(c, name ? `${name}'s history` : 'history', historyPage({
+      view, zone, zoneKnown: theirs !== null, now: now(), owner: name,
+      basePath: isOwn ? '/history' : `/history/${encodeURIComponent(owner.userId)}`,
+      sharing: isOwn
+        ? { on: owner.showHistory, people: store.listSharing(owner.teamId).filter((p) => p.userId !== owner.userId) }
+        : null,
+    }), { signedIn: true });
   }
 
   async function currentLink(c: Context): Promise<Link | null> {
@@ -219,26 +227,38 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     return render(c, 'playing now', playingPage(people, link), { signedIn: true });
   });
 
-  app.post('/playing', async (c) => {
-    const link = await currentLink(c);
-    if (!link) return c.redirect('/', 303);
-    if ((await c.req.parseBody()).show !== '1') {
-      store.updateLink(keyOf(link), { showPlaying: false, slackName: null, slackAvatarUrl: null });
-      return c.redirect('/playing', 303);
-    }
-    try {
-      const { name, avatarUrl } = await slack.getStatus(link.slackToken);
-      store.updateLink(keyOf(link), { showPlaying: true, slackName: name ?? null, slackAvatarUrl: avatarUrl ?? null });
-    } catch {
-      return render(c, 'slack broke', errorPage("couldn't get your name from slack", html`try again in a minute`), { status: 502, signedIn: true });
-    }
-    return c.redirect('/playing', 303);
-  });
-
   app.get('/history', async (c) => {
     const link = await currentLink(c);
-    return link ? renderHistory(c, link) : c.redirect('/');
+    return link ? renderHistory(c, link, link) : c.redirect('/');
   });
+
+  app.get('/history/:userId', async (c) => {
+    const link = await currentLink(c);
+    if (!link) return c.redirect('/');
+    const userId = c.req.param('userId');
+    if (userId === link.userId) return c.redirect('/history');
+    const owner = store.getLink({ teamId: link.teamId, userId });
+    return owner?.showHistory ? renderHistory(c, owner, link) : renderNotFound(c);
+  });
+
+  const sharing = [['/playing', 'showPlaying', 'showHistory'], ['/history', 'showHistory', 'showPlaying']] as const;
+  for (const [path, setting, other] of sharing) {
+    app.post(path, async (c) => {
+      const link = await currentLink(c);
+      if (!link) return c.redirect('/', 303);
+      if ((await c.req.parseBody()).show !== '1') {
+        store.updateLink(keyOf(link), { [setting]: false, ...(!link[other] && { slackName: null, slackAvatarUrl: null }) });
+        return c.redirect(path, 303);
+      }
+      try {
+        const { name, avatarUrl } = await slack.getStatus(link.slackToken);
+        store.updateLink(keyOf(link), { [setting]: true, slackName: name ?? null, slackAvatarUrl: avatarUrl ?? null });
+      } catch {
+        return render(c, 'slack broke', errorPage("couldn't get your name from slack", html`try again in a minute`), { status: 502, signedIn: true });
+      }
+      return c.redirect(path, 303);
+    });
+  }
 
   app.get('/games', async (c) => {
     const link = await currentLink(c);

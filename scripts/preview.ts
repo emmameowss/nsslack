@@ -81,7 +81,7 @@ const sample = (salt: number): HistoryData => ({
 const app = createWeb({
   config: { baseUrl, sessionSecret: 'preview-only', slackTeamId: KEY.teamId, sourceUrl: 'https://github.com' },
   store: {
-    getLink: () => link,
+    getLink: ({ userId }) => userId === KEY.userId ? link : userId === 'U2' && link ? { ...link, userId, slackName: 'Kim', showHistory: true } : null,
     updateLink: (_key, p) => patch(p),
     listPlaying: () => [
       { name: 'Kim', avatarUrl: null, game: games[1]! },
@@ -90,7 +90,8 @@ const app = createWeb({
     ],
     listGames: () => games,
     getGame: (id) => games.find((g) => g.id === id) ?? null,
-    getHistory: () => sample(1),
+    listSharing: () => [{ userId: 'U2', name: 'Kim', avatarUrl: null }],
+    getHistory: ({ userId }) => sample(userId === 'U2' ? 5 : 1),
     getHidden: () => hidden,
     setHidden: (_key, id, hide) => void (hide ? hidden.add(id) : hidden.delete(id)),
     getIcon: (id) => ({ type: 'image/svg+xml', body: new TextEncoder().encode(swatch(Number(id.slice(1)))) }),
