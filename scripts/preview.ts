@@ -1,6 +1,6 @@
 // Local preview with fake Slack and Nintendo. Try codes starting 0000, 1111 or 2222 for errors.
 import { serve } from '@hono/node-server';
-import type { Link, Links, UserKey } from '../src/types.js';
+import type { HistoryData, Link, Links, UserKey } from '../src/types.js';
 import { createWeb } from '../src/web.js';
 
 const port = 3000;
@@ -65,6 +65,19 @@ const swatch = (i: number) =>
 const hidden = new Set<string>();
 const emojis = new Map([['g2', { emoji: ':not_a_real_one:', rejected: true }]]);
 
+// Forty days of play: some past midnight, one approximate, one running.
+const HOUR = 3_600_000;
+const sample = (salt: number): HistoryData => ({
+  sessions: Array.from({ length: 40 }, (_, i) => 39 - i).filter((day) => (day * salt) % 4 !== 1).map((day, id) => {
+    const game = games[(day * salt) % 3]!;
+    const length = day === 0 ? HOUR : (20 + ((day * 37 * salt) % 170)) * 60_000;
+    const startedAt = day === 0 ? Date.now() - length : new Date().setHours(0, 0, 0, 0) - day * 24 * HOUR + (17 + (day % 7)) * HOUR;
+    const lastSeenAt = startedAt + length;
+    return { id, game, gameId: game.id, startedAt, lastSeenAt, endedAt: day === 0 ? null : lastSeenAt, approximate: day === 2, final: false };
+  }),
+  totals: new Map([['g1', { minutes: 5040, firstPlayedAt: Date.parse('2025-06-05') }]]),
+});
+
 const app = createWeb({
   config: { baseUrl, sessionSecret: 'preview-only', slackTeamId: KEY.teamId, sourceUrl: 'https://github.com' },
   store: {
@@ -77,6 +90,7 @@ const app = createWeb({
     ],
     listGames: () => games,
     getGame: (id) => games.find((g) => g.id === id) ?? null,
+    getHistory: () => sample(1),
     getHidden: () => hidden,
     setHidden: (_key, id, hide) => void (hide ? hidden.add(id) : hidden.delete(id)),
     getIcon: (id) => ({ type: 'image/svg+xml', body: new TextEncoder().encode(swatch(Number(id.slice(1)))) }),

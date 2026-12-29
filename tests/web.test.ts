@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EmojiChoice, Link, LookupResult, Playing, SlackStatus } from '../src/types.js';
+import type { EmojiChoice, HistoryData, Link, LookupResult, Playing, PlaySession, SlackStatus } from '../src/types.js';
 import { createWeb } from '../src/web.js';
 
 const BASE = 'https://status.example.com';
@@ -22,6 +22,7 @@ function setup() {
     listPlaying: vi.fn((): Playing[] => []),
     getHidden: vi.fn(() => new Set<string>()),
     setHidden: vi.fn(),
+    getHistory: vi.fn((): HistoryData => ({ sessions: [], totals: new Map() })),
   };
   const slack = {
     authorizeUrl: vi.fn((state: string) => `https://slack.com/oauth/v2/authorize?state=${state}`),
@@ -487,5 +488,43 @@ describe('account page', () => {
       expect(body).not.toContain('Smash');
       expect(body).not.toContain('change emoji');
     }
+  });
+});
+
+describe('history', () => {
+  const smash = { id: 'g1', name: 'Smash <3', hasIcon: true };
+  const played = (patch: Partial<PlaySession> = {}): HistoryData => ({
+    sessions: [{ id: 1, gameId: 'g1', startedAt: NOW - 90 * 60_000, lastSeenAt: NOW - 60_000, endedAt: NOW - 60_000, approximate: false, final: false, game: smash, ...patch }],
+    totals: new Map(),
+  });
+  const page = async (path = '/history', zone = '') => {
+    const cookie = cookieOf(await signIn({ state: 'connected' }));
+    return get(zone ? `${cookie}; tz=${encodeURIComponent(zone)}` : cookie, path);
+  };
+
+  it('needs a sign-in', async () => expect((await t.app.request('/history')).headers.get('location')).toBe('/'));
+  it('shows sessions in the saved time zone', async () => {
+    t.store.getHistory.mockReturnValue(played());
+    const text = await (await page('/history', 'Asia/Tokyo')).text();
+    for (const part of ['Smash &lt;3', '15:30 – 16:59', '1h 29m', 'today']) expect(text).toContain(part);
+    expect(t.store.getHistory).toHaveBeenCalledWith(KEY, 'owner');
+  });
+  it.each(['', 'Mars/Base'])('falls back to UTC for "%s"', async (zone) => {
+    t.store.getHistory.mockReturnValue(played());
+    const text = await (await page('/history', zone)).text();
+    expect(text).toContain('06:30 – 07:59');
+    expect(text).toContain('utc');
+  });
+  it('shows a running and an approximate session', async () => {
+    t.store.getHistory.mockReturnValue(played({ endedAt: null, approximate: true }));
+    const text = await (await page()).text();
+    expect(text).toContain('~06:30 – now');
+    expect(text).toContain('best guess');
+  });
+  it('says when there is nothing', async () => expect(await (await page()).text()).toContain('nothing yet'));
+  it('has no page for an unknown game, and survives a bad week', async () => {
+    t.store.getHistory.mockReturnValue(played());
+    expect((await page('/history?game=nope')).status).toBe(404);
+    expect((await page('/history?week=2026-99-99')).status).toBe(200);
   });
 });

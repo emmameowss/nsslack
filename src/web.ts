@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Hono, type Context } from 'hono';
-import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
+import { deleteCookie, getCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { html } from 'hono/html';
 import { secureHeaders } from 'hono/secure-headers';
 import { assets } from './assets.js';
+import { buildHistory, createZone } from './history.js';
+import { historyPage } from './history-page.js';
 import {
   accountPage, codePage, confirmPage, PAGE_SIZE, emojiErrors, errorPage, gamesPage, gamesUrl, layout, playingPage, messages, notices, signedOutPage, waitingPage, type Html,
 } from './pages.js';
@@ -24,7 +26,7 @@ const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax'
 
 export interface WebDeps {
   config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
-  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'listPlaying' | 'getGame'>;
+  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'listPlaying' | 'getGame' | 'getHistory'>;
   slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke' | 'getStatus'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
@@ -45,6 +47,18 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
 
   const renderCode = (c: Context, status: 422 | 429 | 503, error: Html, code?: string) =>
     render(c, 'friend code', codePage({ error, code }), { status, signedIn: true });
+
+  const renderNotFound = (c: Context) => render(c, 'not found', errorPage('404', html`there's nothing here`), { status: 404 });
+
+  function renderHistory(c: Context, owner: Link) {
+    const theirs = createZone(getCookie(c, 'tz') ?? '');
+    const zone = theirs ?? createZone('UTC')!;
+    const view = buildHistory(store.getHistory(keyOf(owner), 'owner'), {
+      now: now(), zone, week: c.req.query('week'), gameId: c.req.query('game'),
+    });
+    if (!view) return renderNotFound(c);
+    return render(c, 'history', historyPage({ view, zone, zoneKnown: theirs !== null, basePath: '/history', now: now() }), { signedIn: true });
+  }
 
   async function currentLink(c: Context): Promise<Link | null> {
     const value = await getSignedCookie(c, config.sessionSecret, 'session', 'host');
@@ -221,6 +235,11 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     return c.redirect('/playing', 303);
   });
 
+  app.get('/history', async (c) => {
+    const link = await currentLink(c);
+    return link ? renderHistory(c, link) : c.redirect('/');
+  });
+
   app.get('/games', async (c) => {
     const link = await currentLink(c);
     if (!link) return c.redirect('/');
@@ -295,7 +314,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     return c.redirect('/', 303);
   });
 
-  app.notFound((c) => render(c, 'not found', errorPage('404', html`there's nothing here`), { status: 404 }));
+  app.notFound(renderNotFound);
 
   app.onError((err, c) => {
     // Name only: messages can include tokens.

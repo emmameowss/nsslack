@@ -36,9 +36,10 @@ export function layout(o: LayoutOptions, content: Html): Html {
     <div class="container">
       <a class="navbar-brand fw-medium" href="/">nsslack</a>
       ${o.signedIn
-        ? html`<div class="d-flex align-items-center gap-3">
+        ? html`<div class="d-flex flex-wrap align-items-center column-gap-3 row-gap-2">
             <a class="link-body-emphasis text-decoration-none small" href="/">home</a>
             <a class="link-body-emphasis text-decoration-none small" href="/playing">playing</a>
+            <a class="link-body-emphasis text-decoration-none small" href="/history">history</a>
             <a class="link-body-emphasis text-decoration-none small" href="/games">games</a>
             <form method="post" action="/sign-out">
               <button class="btn btn-sm btn-outline-secondary">sign out</button>
@@ -55,7 +56,7 @@ export function layout(o: LayoutOptions, content: Html): Html {
 </html>`;
 }
 
-const card = (content: Html) =>
+export const card = (content: Html) =>
   html`<div class="card shadow-sm"><div class="card-body p-4">${content}</div></div>`;
 
 const alert = (kind: 'danger' | 'warning' | 'info', message: Html) =>
@@ -189,7 +190,7 @@ export function accountPage(link: Link, game: Game | null, now: number): Html {
         ${link.codeLast4 ? html`<span class="text-body-secondary small">· friend code ending in ${link.codeLast4}</span>` : ''}</p>
       <details class="mt-3">
         <summary class="text-danger small">disconnect</summary>
-        <p class="mt-2">takes your game off slack, unfriends the bot and deletes your data</p>
+        <p class="mt-2">takes your game off slack, unfriends the bot and deletes your data, including your history</p>
         <form method="post" action="/disconnect">
           <button class="btn btn-danger w-100">disconnect</button>
         </form>
@@ -212,7 +213,7 @@ export const emojiErrors = {
   rejected: html`slack doesn't have that emoji, so you got the controller`,
 };
 
-const gameIcon = ({ id, hasIcon }: Pick<Game, 'id' | 'hasIcon'>, fallback = 'controller') => hasIcon
+export const gameIcon = ({ id, hasIcon }: Pick<Game, 'id' | 'hasIcon'>, fallback = 'controller') => hasIcon
   ? html`<img class="game-icon rounded" src="/games/${id}/icon" alt="" loading="lazy">`
   : html`<span class="game-icon rounded bg-body-tertiary border text-body-secondary">${icon(fallback)}</span>`;
 
@@ -289,7 +290,7 @@ export function gamesPage({ games, q, show, hasMore, saved }: GamesView): Html {
     ${saved ? alert('info', html`saved. if you're playing right now, give it a minute`) : ''}
     ${card(html`
       <h1 class="h4">game emojis</h1>
-      <p>pick an emoji for each game and it'll show on slack instead of the controller. custom ones work too, just use the name. hidden games never show up in your status</p>
+      <p>pick an emoji for each game and it'll show on slack instead of the controller. custom ones work too, just use the name. hidden games never show up in your status, and aren't saved in your history</p>
       ${games.length || q
         ? html`<form class="input-group mb-3" method="get" action="/games" role="search">
             <input class="form-control" type="search" name="q" value="${q}" placeholder="find a game" aria-label="find a game" maxlength="100">

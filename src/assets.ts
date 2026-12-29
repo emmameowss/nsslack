@@ -110,6 +110,9 @@ main.container { flex: 1; max-width: 34rem; }
 .dot-on { background: var(--pink); }
 .avatar { width: 1.5em; height: 1.5em; }
 .emoji { width: 1.4em; height: 1.4em; object-fit: contain; vertical-align: -.3em; }
+.chart-day { display: grid; grid-template-columns: 3rem 1fr auto; gap: .5rem; padding: .15rem 0; }
+.week-link { min-width: 2rem; }
+.trends { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
 .code { font-size: clamp(1.25rem, 6vw, 1.75rem); letter-spacing: .03em; user-select: all; }
 `;
 
@@ -182,12 +185,23 @@ form.addEventListener('click', async (event) => {
 });
 `;
 
+// Tells the server which time zone to use. Reloads only if that worked, so it can't loop.
+const historyJs = `
+const wanted = 'tz=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
+const saved = () => document.cookie.split('; ').includes(wanted);
+if (!saved()) {
+  document.cookie = wanted + '; path=/; max-age=31536000; samesite=lax';
+  if (saved()) location.reload();
+}
+`;
+
 Object.assign(assets, {
   'bootstrap.css': { type: 'text/css; charset=utf-8', body: read('bootstrap/dist/css/bootstrap.min.css') },
   'app.css': { type: 'text/css; charset=utf-8', body: appCss },
   'theme.js': { type: 'text/javascript; charset=utf-8', body: themeJs },
   'code.js': { type: 'text/javascript; charset=utf-8', body: codeJs },
   'live.js': { type: 'text/javascript; charset=utf-8', body: liveJs },
+  'history.js': { type: 'text/javascript; charset=utf-8', body: historyJs },
   'games.js': { type: 'text/javascript; charset=utf-8', body: gamesJs },
 });
 
