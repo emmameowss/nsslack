@@ -129,8 +129,8 @@ export interface Store {
   latestSession(key: UserKey): PlaySession | null;
   startSession(key: UserKey, session: NewSession): void;
   updateSession(id: number, patch: SessionPatch): void;
-  /** Ends the newest session for good, at its last-seen time. */
-  endSession(key: UserKey): void;
+  /** Ends the newest session for good, at its last-seen time. Approximate if that was a while ago. */
+  endSession(key: UserKey, now: number): void;
   saveTotal(key: UserKey, gameId: string, total: GameTotal): void;
   /** For others, hidden games are left out. */
   getHistory(key: UserKey, viewer: 'owner' | 'others'): HistoryData;

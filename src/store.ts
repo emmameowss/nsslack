@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, backup } from 'node:sqlite';
 import type { Cipher } from './crypto.js';
+import { BREAK_MS } from './sessions.js';
 import type { Link, LinkPatch, LinkState, PlaySession, SessionPatch, Store, UserKey } from './types.js';
 
 const COLUMNS = {
@@ -266,9 +267,9 @@ export function openStore(path: string, cipher: Cipher): Store {
       const values = names.map((name) => (patch[name] === null ? null : Number(patch[name])));
       db.prepare(`UPDATE play_sessions SET ${names.map((name) => `${SESSION_COLUMNS[name]} = ?`).join(', ')} WHERE id = ?`).run(...values, id);
     },
-    endSession({ teamId, userId }) {
-      db.prepare(`UPDATE play_sessions SET ended_at = coalesce(ended_at, last_seen_at), final = 1
-        WHERE id = (SELECT max(id) FROM play_sessions WHERE team_id = ? AND user_id = ?)`).run(teamId, userId);
+    endSession({ teamId, userId }, now) {
+      db.prepare(`UPDATE play_sessions SET approximate = approximate OR (ended_at IS NULL AND ? - last_seen_at >= ?), ended_at = coalesce(ended_at, last_seen_at), final = 1
+        WHERE id = (SELECT max(id) FROM play_sessions WHERE team_id = ? AND user_id = ?)`).run(now, BREAK_MS, teamId, userId);
     },
     saveTotal({ teamId, userId }, gameId, { minutes, firstPlayedAt }) {
       db.prepare(`INSERT INTO game_totals (team_id, user_id, game_id, minutes, first_played_at) VALUES (?, ?, ?, ?, ?)

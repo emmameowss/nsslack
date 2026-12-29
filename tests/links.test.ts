@@ -104,7 +104,14 @@ describe('cancel, pause and resume', () => {
     w.store.startSession(U1, { gameId: 'g1', startedAt: w.clock.now, lastSeenAt: w.clock.now, approximate: false });
     w.slack.getStatus.mockRejectedValue(new Error('down'));
     await w.links.pause(U1);
-    expect(w.store.latestSession(U1)).toMatchObject({ endedAt: w.clock.now, final: true });
+    expect(w.store.latestSession(U1)).toMatchObject({ endedAt: w.clock.now, final: true, approximate: false });
+  });
+  it('marks the session approximate when pausing in an outage', async () => {
+    w.add('U1');
+    w.store.startSession(U1, { gameId: 'g1', startedAt: w.clock.now, lastSeenAt: w.clock.now, approximate: false });
+    w.clock.now += 10 * MIN;
+    await w.links.pause(U1);
+    expect(w.store.latestSession(U1)).toMatchObject({ endedAt: w.clock.now - 10 * MIN, approximate: true });
   });
 });
 

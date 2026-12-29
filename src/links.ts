@@ -122,7 +122,7 @@ export function createLinks({ store, slack, nintendo, lock, now }: LinksDeps): L
       if (link?.state !== 'connected') return;
       await attempt(() => endStatus(link));
       store.updateLink(key, { state: 'paused' });
-      store.endSession(key);
+      store.endSession(key, now());
     }),
 
     resume: (key) => lock(key, async () => {

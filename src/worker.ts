@@ -102,7 +102,7 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
   function recordPlay(link: Link, presence: Presence, at: number) {
     const id = idOf(link);
     if (presence.playing && store.getHidden(link).has(presence.gameId)) {
-      store.endSession(link);
+      store.endSession(link, at);
       checkedAt.delete(id);
       return;
     }
@@ -143,7 +143,7 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     await links.endStatus(link);
     misses.delete(id);
     store.updateLink(link, UNLINKED);
-    store.endSession(link);
+    store.endSession(link, now());
   }
 
   /** One person's problem shouldn't stop the rest. Work gets their latest link. */

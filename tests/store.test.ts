@@ -191,7 +191,7 @@ describe('history', () => {
     store.startSession(A, session('g1', T));
     const { id } = store.latestSession(A)!;
     store.updateSession(id, { lastSeenAt: T + 120_000, approximate: true });
-    store.endSession(A);
+    store.endSession(A, T + 180_000);
     expect(store.latestSession(A)).toEqual({ id, gameId: 'g1', startedAt: T, lastSeenAt: T + 120_000, endedAt: T + 120_000, approximate: true, final: true });
     expect(store.latestSession(B)).toBeNull();
   });

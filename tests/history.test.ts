@@ -46,12 +46,20 @@ describe('buildHistory', () => {
   it("uses the viewer's days", () =>
     expect(build(data(['a', '2027-01-13T23:30:00Z', 10]), { zone: 'Asia/Tokyo' }).days[3]!.total).toBe(10 * MIN));
   it('compares with the same point last week', () => {
-    const d = data(['a', '2027-01-08T19:00:00Z', 120], ['a', '2027-01-15T18:00:00Z', 90]);
+    const d = data(['b', '2027-01-01T19:00:00Z', 5], ['a', '2027-01-08T19:00:00Z', 120], ['a', '2027-01-15T18:00:00Z', 90]);
     expect(build(d).change).toBe(30 * MIN);
     expect(build(data(['a', '2027-01-15T18:00:00Z', 90])).change).toBeNull();
   });
+  it('only compares with a week it recorded from the start', () => {
+    const d = data(['a', '2027-01-07T19:00:00Z', 60], ['a', '2027-01-15T18:00:00Z', 90]);
+    expect(build(d)).toMatchObject({ change: null, previous: '2027-01-04' });
+  });
+  it('compares a new game with none last week', () => {
+    const d = data(['b', '2027-01-01T19:00:00Z', 60], ['a', '2027-01-15T18:00:00Z', 90]);
+    expect(build(d, { gameId: 'a' }).change).toBe(90 * MIN);
+  });
   it('compares past weeks in full', () => {
-    const d = data(['a', '2027-01-03T19:00:00Z', 60], ['a', '2027-01-10T21:00:00Z', 90]);
+    const d = data(['a', '2026-12-20T19:00:00Z', 5], ['a', '2027-01-03T19:00:00Z', 60], ['a', '2027-01-10T21:00:00Z', 90]);
     expect(build(d, { week: '2027-01-06' })).toMatchObject({ week: '2027-01-04', change: 30 * MIN, previous: '2026-12-28', next: '2027-01-11', isCurrent: false });
   });
   it.each(['2026-99-99', '2028-01-01', 'x', '2027-02-30', '0000-01-01'])('shows this week for %s', (week) =>

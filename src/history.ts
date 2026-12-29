@@ -74,7 +74,7 @@ export interface HistoryView {
   previous: string | null;
   next: string | null;
   total: number;
-  /** Compared with the week before, up to the same point if this week isn't over. */
+  /** Compared with the week before, up to the same point if this week isn't over. Null if we weren't recording for all of it. */
   change: number | null;
   /** Monday to Sunday. Sessions are under the day they started, newest first. */
   days: { date: string; total: number; sessions: SessionView[] }[];
@@ -139,6 +139,9 @@ export function buildHistory(
   const start = zone.startOf(week);
   const end = zone.startOf(addDays(week, 7));
   const hasOlder = sessions.some((s) => s.startedAt < start);
+  const lastWeek = zone.startOf(addDays(week, -7));
+  // Otherwise part of that week might not have been recorded.
+  const canCompare = data.sessions.some((s) => s.startedAt < lastWeek);
   const total = playedIn(sessions, start, end);
   const compareTo = isCurrent ? zone.startOf(addDays(today, -7)) + now - zone.startOf(today) : start;
 
@@ -164,7 +167,7 @@ export function buildHistory(
     previous: hasOlder ? addDays(week, -7) : null,
     next: isCurrent ? null : addDays(week, 7),
     total,
-    change: hasOlder ? total - playedIn(sessions, zone.startOf(addDays(week, -7)), compareTo) : null,
+    change: canCompare ? total - playedIn(sessions, lastWeek, compareTo) : null,
     days: Array.from({ length: 7 }, (_, i) => {
       const date = addDays(week, i);
       const from = zone.startOf(date);

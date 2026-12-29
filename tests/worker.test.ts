@@ -510,14 +510,27 @@ describe('history', () => {
     expect(w.store.getHistory(key('U1'), 'owner').totals.get('g-Smash')).toEqual({ minutes: 90, firstPlayedAt: 1000 });
   });
   it('records nothing for hidden games, and ends one hidden mid-game', async () => {
+    w.play('U1', null);
+    await tick();
     w.play('U1', 'Smash');
     await tick(2);
     w.store.setHidden(key('U1'), 'g-Smash', true);
     await tick(2);
-    expect(sessions()).toMatchObject([{ lastSeenAt: w.clock.now - 3 * MIN, final: true }]);
+    expect(sessions()).toMatchObject([{ lastSeenAt: w.clock.now - 3 * MIN, final: true, approximate: false }]);
     w.store.setHidden(key('U1'), 'g-Smash', false);
     await tick();
     expect(sessions()).toMatchObject([{}, { approximate: true, endedAt: null }]);
+  });
+  it('marks a session approximate if an outage hid its end', async () => {
+    w.play('U1', null);
+    await tick();
+    w.play('U1', 'Smash');
+    await tick();
+    w.clock.now += 5 * 60 * MIN;
+    w.play('U1', 'Zelda');
+    w.store.setHidden(key('U1'), 'g-Zelda', true);
+    await tick();
+    expect(sessions()).toMatchObject([{ gameId: 'g-Smash', approximate: true, final: true }]);
   });
   it('carries on after a quick restart', async () => {
     w.play('U1', 'Smash');
@@ -528,13 +541,15 @@ describe('history', () => {
     expect(sessions()).toHaveLength(1);
   });
   it('treats a missing friend as a gap, then ends it when unlinked', async () => {
+    w.play('U1', null);
+    await tick();
     w.play('U1', 'Smash');
     await tick();
     w.friends.delete('n-U1');
     await tick(2);
     expect(sessions()).toMatchObject([{ endedAt: null }]);
     await tick();
-    expect(sessions()).toMatchObject([{ final: true }]);
+    expect(sessions()).toMatchObject([{ final: true, approximate: true }]);
   });
   it('does not let one failure stop the others', async () => {
     w.add('U2');
