@@ -27,6 +27,17 @@ describe('toPresence', () => {
       .toMatchObject({ gameId: '01006a800016e000', iconUrl: smash.imageUri });
     expect(toPresence({ state: 'ONLINE', game: smash })).toMatchObject({ gameId: expect.stringMatching(/^name-[0-9a-f]{16}$/) });
   });
+  it('keeps timing, in ms', () => {
+    const game = { name: 'Smash', totalPlayTime: 90, firstPlayedAt: 1_700_000_000 };
+    expect(toPresence({ state: 'ONLINE', updatedAt: 1_800_000_000, game }))
+      .toMatchObject({ changedAt: 1_800_000_000_000, totalMinutes: 90, firstPlayedAt: 1_700_000_000_000 });
+    expect(toPresence({ state: 'OFFLINE', updatedAt: 1_800_000_000, logoutAt: 1_799_999_990, game: {} }))
+      .toEqual({ playing: false, changedAt: 1_800_000_000_000, loggedOutAt: 1_799_999_990_000 });
+  });
+  it.each([0, -1, undefined])('leaves out timing of %s', (value) => {
+    const presence = toPresence({ state: 'ONLINE', updatedAt: value, game: { name: 'Smash', totalPlayTime: value, firstPlayedAt: value } });
+    for (const name of ['changedAt', 'totalMinutes', 'firstPlayedAt']) expect(presence).not.toHaveProperty(name);
+  });
 });
 
 it('accepts times in seconds or milliseconds', () => {

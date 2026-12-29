@@ -134,7 +134,9 @@ export interface SlackApi {
   revoke(token: string): Promise<void>;
 }
 
-export type Presence = { playing: true; game: string; gameId: string; iconUrl: string | null } | { playing: false };
+export type Presence =
+  | { playing: true; game: string; gameId: string; iconUrl: string | null; changedAt?: number; totalMinutes?: number; firstPlayedAt?: number }
+  | { playing: false; changedAt?: number; loggedOutAt?: number };
 
 export interface NintendoUser {
   nsaId: string;

@@ -20,7 +20,10 @@ export interface CoralFactory {
 
 interface RawPresence {
   state: string;
-  game: { name?: string; imageUri?: string; shopUri?: string };
+  updatedAt?: number;
+  logoutAt?: number;
+  /** Play time is in minutes, and negative if hidden. */
+  game: { name?: string; imageUri?: string; shopUri?: string; totalPlayTime?: number; firstPlayedAt?: number };
 }
 
 const NOT_FOUND = new Set<unknown>([CoralStatus.USER_NOT_FOUND, CoralStatus.RESOURCE_NOT_FOUND]);
@@ -49,13 +52,19 @@ function gameIdOf(name: string, shopUri = ''): string {
   return id?.toLowerCase() ?? `name-${createHash('sha256').update(name).digest('hex').slice(0, 16)}`;
 }
 
-export function toPresence({ state, game }: RawPresence): Presence {
-  const playing = state === 'ONLINE' || state === 'PLAYING';
-  if (!playing || !game.name) return { playing: false };
-  return { playing: true, game: game.name, gameId: gameIdOf(game.name, game.shopUri), iconUrl: game.imageUri || null };
-}
-
 export const toMs = (time: number) => (time < 1e12 ? time * 1000 : time);
+const known = (value: number | undefined): value is number => value !== undefined && value > 0;
+
+export function toPresence({ state, updatedAt, logoutAt, game }: RawPresence): Presence {
+  const playing = state === 'ONLINE' || state === 'PLAYING';
+  const changed = known(updatedAt) && { changedAt: toMs(updatedAt) };
+  if (!playing || !game.name) return { playing: false, ...changed, ...(known(logoutAt) && { loggedOutAt: toMs(logoutAt) }) };
+  return {
+    playing: true, game: game.name, gameId: gameIdOf(game.name, game.shopUri), iconUrl: game.imageUri || null, ...changed,
+    ...(known(game.totalPlayTime) && { totalMinutes: game.totalPlayTime }),
+    ...(known(game.firstPlayedAt) && { firstPlayedAt: toMs(game.firstPlayedAt) }),
+  };
+}
 
 const statusOf = (err: unknown) => (err as { status?: unknown } | null)?.status;
 
