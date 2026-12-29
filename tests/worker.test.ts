@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SlackBadEmoji, SlackRateLimited, SlackTokenRevoked } from '../src/slack.js';
-import { LUNCH, MIN, OURS, world } from './fakes.js';
+import { LUNCH, MIN, OURS, key, world } from './fakes.js';
 
 let w: ReturnType<typeof world>;
 beforeEach(() => {
@@ -480,5 +480,69 @@ describe('when Nintendo is down', () => {
     await tick(2);
     expect(w.alert).toHaveBeenCalledTimes(3);
     expect(w.worker.health().lastSuccessAt).not.toBeNull();
+  });
+});
+
+describe('history', () => {
+  const sessions = (user = 'U1') => w.store.getHistory(key(user), 'owner').sessions;
+  beforeEach(() => w.add('U1'));
+
+  it('records a session from start to end', async () => {
+    const T = w.clock.now;
+    w.play('U1', null);
+    await tick();
+    w.play('U1', 'Smash');
+    await tick(3);
+    w.play('U1', null);
+    await tick();
+    expect(sessions()).toMatchObject([{ gameId: 'g-Smash', startedAt: T + MIN, endedAt: T + 3 * MIN, approximate: false }]);
+  });
+  it('keeps recording when Slack is down or rate limited', async () => {
+    const T = w.clock.now;
+    w.play('U1', 'Smash');
+    w.slack.getStatus.mockRejectedValueOnce(new Error('down')).mockRejectedValue(new SlackRateLimited(60 * MIN));
+    await tick(4);
+    expect(sessions()).toMatchObject([{ lastSeenAt: T + 3 * MIN }]);
+  });
+  it('saves the total from Nintendo', async () => {
+    w.friends.set('n-U1', { playing: true, game: 'Smash', gameId: 'g-Smash', iconUrl: null, totalMinutes: 90, firstPlayedAt: 1000 });
+    await tick();
+    expect(w.store.getHistory(key('U1'), 'owner').totals.get('g-Smash')).toEqual({ minutes: 90, firstPlayedAt: 1000 });
+  });
+  it('records nothing for hidden games, and ends one hidden mid-game', async () => {
+    w.play('U1', 'Smash');
+    await tick(2);
+    w.store.setHidden(key('U1'), 'g-Smash', true);
+    await tick(2);
+    expect(sessions()).toMatchObject([{ lastSeenAt: w.clock.now - 3 * MIN, final: true }]);
+    w.store.setHidden(key('U1'), 'g-Smash', false);
+    await tick();
+    expect(sessions()).toMatchObject([{}, { approximate: true, endedAt: null }]);
+  });
+  it('carries on after a quick restart', async () => {
+    w.play('U1', 'Smash');
+    await tick(2);
+    w.worker = w.newWorker();
+    await tick();
+    expect(sessions()).toMatchObject([{ lastSeenAt: w.clock.now - MIN, endedAt: null }]);
+    expect(sessions()).toHaveLength(1);
+  });
+  it('treats a missing friend as a gap, then ends it when unlinked', async () => {
+    w.play('U1', 'Smash');
+    await tick();
+    w.friends.delete('n-U1');
+    await tick(2);
+    expect(sessions()).toMatchObject([{ endedAt: null }]);
+    await tick();
+    expect(sessions()).toMatchObject([{ final: true }]);
+  });
+  it('does not let one failure stop the others', async () => {
+    w.add('U2');
+    for (const user of ['U1', 'U2']) w.play(user, 'Smash');
+    vi.spyOn(w.store, 'latestSession').mockImplementationOnce(() => {
+      throw new Error('disk');
+    });
+    await tick();
+    expect([sessions('U1').length, sessions('U2').length]).toEqual([0, 1]);
   });
 });

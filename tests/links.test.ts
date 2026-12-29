@@ -98,6 +98,14 @@ describe('cancel, pause and resume', () => {
     await w.links.pause(U1);
     expect(w.link()).toMatchObject({ state: 'paused', savedText: 'Lunch' });
   });
+  it('ends the session on pause, even if Slack is down', async () => {
+    w.add('U1', { state: 'connected', lastText: 'Playing Smash' });
+    w.store.saveGame({ id: 'g1', name: 'Smash', iconUrl: null }, w.clock.now);
+    w.store.startSession(U1, { gameId: 'g1', startedAt: w.clock.now, lastSeenAt: w.clock.now, approximate: false });
+    w.slack.getStatus.mockRejectedValue(new Error('down'));
+    await w.links.pause(U1);
+    expect(w.store.latestSession(U1)).toMatchObject({ endedAt: w.clock.now, final: true });
+  });
 });
 
 describe('disconnect', () => {

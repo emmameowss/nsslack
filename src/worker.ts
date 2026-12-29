@@ -1,4 +1,5 @@
 import { UNLINKED, emojisOf, hasStatus, idOf, lastOf, waitingExpired, type Lock } from './links.js';
+import { planSession } from './sessions.js';
 import { SlackBadEmoji, SlackRateLimited, SlackTokenRevoked } from './slack.js';
 import { EMOJI, STATUS_TTL_MS, isEmpty, isOurs, planUpdate } from './status.js';
 import type { FriendRequest, Link, Links, NintendoApi, Presence, SlackApi, SlackStatus, Store, Worker } from './types.js';
@@ -43,6 +44,8 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
   let offline = 0;
   let reason = '';
   const accepting = new Set<string>();
+  /** When we last recorded each person's play. */
+  const checkedAt = new Map<string, number>();
 
   async function sendAlert(message: string): Promise<boolean> {
     try {
@@ -95,6 +98,42 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     });
   }
 
+  function recordPlay(link: Link, presence: Presence, at: number) {
+    const id = idOf(link);
+    if (presence.playing && store.getHidden(link).has(presence.gameId)) {
+      store.endSession(link);
+      checkedAt.delete(id);
+      return;
+    }
+    if (presence.playing) {
+      const { gameId, game, iconUrl, totalMinutes, firstPlayedAt } = presence;
+      store.saveGame({ id: gameId, name: game, iconUrl }, at);
+      store.saveTotal(link, gameId, { minutes: totalMinutes ?? null, firstPlayedAt: firstPlayedAt ?? null });
+    }
+    const latest = store.latestSession(link);
+    const { update, start } = planSession(latest, presence, at, checkedAt.get(id) ?? null);
+    if (latest && update) store.updateSession(latest.id, update);
+    if (start) store.startSession(link, start);
+    checkedAt.set(id, at);
+  }
+
+  /** Doesn't touch Slack, so its problems can't lose history. */
+  function record(friends: Map<string, Presence>, at: number) {
+    for (const link of store.listLinks()) {
+      if (link.state !== 'connected') {
+        checkedAt.delete(idOf(link));
+        continue;
+      }
+      const presence = friends.get(link.nsaId ?? '');
+      if (!presence) continue;
+      try {
+        recordPlay(link, presence, at);
+      } catch (err) {
+        log('Recording play failed', err);
+      }
+    }
+  }
+
   async function handleMissing(link: Link) {
     const id = idOf(link);
     const count = (misses.get(id) ?? 0) + 1;
@@ -103,6 +142,7 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     await links.endStatus(link);
     misses.delete(id);
     store.updateLink(link, UNLINKED);
+    store.endSession(link);
   }
 
   /** One person's problem shouldn't stop the rest. Work gets their latest link. */
@@ -134,9 +174,6 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     misses.delete(idOf(link));
     if (link.state === 'connected') {
       const hidden = presence.playing && store.getHidden(link).has(presence.gameId);
-      if (presence.playing && !hidden) {
-        store.saveGame({ id: presence.gameId, name: presence.game, iconUrl: presence.iconUrl }, now());
-      }
       await updateStatus(link, hidden ? { playing: false } : presence);
     } else if (hasStatus(link)) await links.endStatus(link);
   });
@@ -229,6 +266,7 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
       return restoreExpired();
     }
     lastSuccessAt = now();
+    record(friends, lastSuccessAt);
     failures = 0;
     failingSince = null;
     if (alerted) {
