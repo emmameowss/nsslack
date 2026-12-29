@@ -138,6 +138,24 @@ export type Presence =
   | { playing: true; game: string; gameId: string; iconUrl: string | null; changedAt?: number; totalMinutes?: number; firstPlayedAt?: number }
   | { playing: false; changedAt?: number; loggedOutAt?: number };
 
+export interface NewSession {
+  gameId: string;
+  startedAt: number;
+  lastSeenAt: number;
+  /** We lost track for a bit, so the times are a best guess. */
+  approximate: boolean;
+}
+
+export interface PlaySession extends NewSession {
+  id: number;
+  /** Null while running. */
+  endedAt: number | null;
+  /** Never rejoined, e.g. after a pause. */
+  final: boolean;
+}
+
+export type SessionPatch = Partial<Pick<PlaySession, 'lastSeenAt' | 'endedAt' | 'approximate'>>;
+
 export interface NintendoUser {
   nsaId: string;
   nickname: string;
