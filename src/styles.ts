@@ -143,9 +143,11 @@ ol li + li { margin-top: .25rem; }
 .c1 { background: #5bb5a2 !important; } .c2 { background: #e5a23d !important; } .c3 { background: #6f86d6 !important; }
 .c4 { background: #d9776c !important; } .c5 { background: #9a72bd !important; }
 
-.now { margin-top: 1.25rem; }
+.now { display: flex; align-items: baseline; gap: 1.25rem; margin-top: .75rem; }
 .now h1 + p { margin-top: .25rem; }
-.now .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+.now form { flex: none; margin-left: auto; }
+.link { padding: .5rem 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
+.link:hover { text-decoration-thickness: 2px; }
 .emoji { display: inline; width: 1.3em; height: 1.3em; object-fit: contain; vertical-align: -.25em; }
 
 .hero { display: grid; gap: 2rem; align-items: center; padding-block: 1rem; }

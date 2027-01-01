@@ -214,15 +214,12 @@ export function homePage(link: Link, games: Tile[], now: number): Html {
       ${homeTiles(games, status !== null)}
       <div class="now">
         ${paused
-          ? html`<h1>paused</h1><p class="quiet">your slack status won't change until you resume</p>`
+          ? html`<div><h1>paused</h1><p class="quiet">your slack status won't change until you resume</p></div>`
           : status
-            ? html`<p>slack says ${emoji} ${status}</p>`
-            : html`<h1>not playing anything</h1>
-              <p class="quiet">start a game and it shows up here within a minute. if it doesn't, let friends see your online status in your switch settings</p>`}
-        <div class="actions">
-          ${status ? html`<a class="btn second" href="${gamesUrl(games[0]?.game.name ?? titleOf(status), PAGE_SIZE)}">change emoji</a>` : ''}
-          <form method="post" action="${paused ? '/resume' : '/pause'}"><button class="btn">${paused ? 'resume' : 'pause'}</button></form>
-        </div>
+            ? html`<p>${emoji} on slack</p><a href="${gamesUrl(games[0]?.game.name ?? titleOf(status), PAGE_SIZE)}">change emoji</a>`
+            : html`<div><h1>not playing anything</h1>
+              <p class="quiet">start a game and it shows up here within a minute. if it doesn't, let friends see your online status in your switch settings</p></div>`}
+        <form method="post" action="${paused ? '/resume' : '/pause'}"><button class="${paused ? 'btn' : 'link'}">${paused ? 'resume' : 'pause'}</button></form>
       </div>
       ${games.some((g) => g.sinceRecording) ? html`<p class="small quiet part">some times only count what nsslack has seen</p>` : ''}
     </div>

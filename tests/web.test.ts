@@ -179,7 +179,7 @@ describe('pages', () => {
   it('shows the current game', async () => {
     const cookie = cookieOf(await signIn({ state: 'connected', nickname: 'Robin', codeLast4: '3333', lastRequested: 'Playing Mario Kart World', lastExpiresAt: NOW + 1 }));
     const body = await (await get(cookie)).text();
-    expect(body).toContain('Playing Mario Kart World');
+    expect(body).toContain('<h1>Mario Kart World</h1>');
     expect(body).not.toContain('3333');
   });
 
@@ -377,11 +377,11 @@ describe('games', () => {
   });
   it('shows the emoji on the account page', async () => {
     const playing = { state: 'connected', lastRequested: 'Playing Smash', lastExpiresAt: NOW + 1000 } as const;
-    expect(await (await get(cookieOf(await signIn(playing)))).text()).toContain('🎮 Playing Smash');
-    expect(await (await get(cookieOf(await signIn({ ...playing, lastRequestedEmoji: ':mushroom:' })))).text()).toContain(':mushroom: Playing Smash');
+    expect(await (await get(cookieOf(await signIn(playing)))).text()).toContain('🎮 on slack');
+    expect(await (await get(cookieOf(await signIn({ ...playing, lastRequestedEmoji: ':mushroom:' })))).text()).toContain(':mushroom: on slack');
     const url = 'https://emoji.slack-edge.com/T1/mushroom/a.png';
     const res = await get(cookieOf(await signIn({ ...playing, lastRequestedEmoji: ':mushroom:', lastEmojiUrl: url })));
-    expect(await res.text()).toContain(`<img class="emoji" src="${url}" alt=":mushroom:" title=":mushroom:"> Playing Smash`);
+    expect(await res.text()).toContain(`<img class="emoji" src="${url}" alt=":mushroom:" title=":mushroom:"> on slack`);
     expect(res.headers.get('content-security-policy')).toContain("img-src 'self' data: https://emoji.slack-edge.com https://a.slack-edge.com");
   });
 
