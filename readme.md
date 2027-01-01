@@ -7,3 +7,5 @@ fetches whatever the hell you're playing on your switch 1/2 and sets it as your 
 you add a bot as a friend on your switch. every minute it checks what its friends are playing and updates their slack status. if you already had a status, it puts it back when you stop playing
 
 it also keeps a history of what you played and when. only you can see it unless you share it, and it's deleted when you disconnect
+
+if you share what you're playing or your history, you get a profile with your most played games. only people signed in can see it, unless you make it public

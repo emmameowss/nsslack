@@ -35,6 +35,10 @@ export interface Link extends UserKey {
   showPlaying: boolean;
   /** They let others see their history. */
   showHistory: boolean;
+  /** Shown on their profile. Kept if they stop sharing. */
+  bio: string | null;
+  /** Their profile opens without signing in, if they share anything. */
+  isPublic: boolean;
   /** Only kept while they show one of those. */
   slackName: string | null;
   slackAvatarUrl: string | null;
@@ -76,6 +80,7 @@ export interface Game {
 }
 
 export interface Playing {
+  userId: string;
   name: string;
   avatarUrl: string | null;
   game: Game;
@@ -94,10 +99,13 @@ export interface HistoryData {
   totals: Map<string, GameTotal>;
 }
 
-export interface Sharer {
+/** Someone with a profile. */
+export interface Person {
   userId: string;
   name: string;
   avatarUrl: string | null;
+  /** What they're playing now, if they share it. */
+  game: Game | null;
 }
 
 export interface Store {
@@ -134,8 +142,8 @@ export interface Store {
   saveTotal(key: UserKey, gameId: string, total: GameTotal): void;
   /** For others, hidden games are left out. */
   getHistory(key: UserKey, viewer: 'owner' | 'others'): HistoryData;
-  /** People who let others see their history, by name. */
-  listSharing(teamId: string): Sharer[];
+  /** People who share anything. Those playing now come first, then by name. */
+  listPeople(teamId: string, now: number): Person[];
   getSecret(name: SecretName): string | null;
   setSecret(name: SecretName, value: string | null): void;
   backup(path: string): Promise<void>;

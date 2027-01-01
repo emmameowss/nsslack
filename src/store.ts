@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync, backup } from 'node:sqlite';
 import type { Cipher } from './crypto.js';
 import { BREAK_MS } from './sessions.js';
-import type { Link, LinkPatch, LinkState, PlaySession, SessionPatch, Store, UserKey } from './types.js';
+import type { Game, Link, LinkPatch, LinkState, PlaySession, SessionPatch, Store, UserKey } from './types.js';
 
 const COLUMNS = {
   slackToken: 'slack_token',
@@ -18,6 +18,8 @@ const COLUMNS = {
   lastGameId: 'last_game_id',
   showPlaying: 'show_playing',
   showHistory: 'show_history',
+  bio: 'bio',
+  isPublic: 'is_public',
   slackName: 'slack_name',
   slackAvatarUrl: 'slack_avatar_url',
   lastText: 'last_text',
@@ -35,6 +37,10 @@ const SESSION_COLUMNS = {
 } as const satisfies Record<keyof SessionPatch, string>;
 
 type Row = Record<string, string | number | null>;
+
+/** Takes the current time. */
+const IS_SHOWN_PLAYING = `state = 'connected' AND show_playing = 1 AND last_expires_at > ? AND NOT EXISTS (SELECT 1 FROM hidden_games AS h
+  WHERE h.team_id = links.team_id AND h.user_id = links.user_id AND h.game_id = last_game_id)`;
 
 export function openStore(path: string, cipher: Cipher): Store {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
@@ -57,6 +63,8 @@ export function openStore(path: string, cipher: Cipher): Store {
       last_game_id TEXT,
       show_playing INTEGER NOT NULL DEFAULT 0,
       show_history INTEGER NOT NULL DEFAULT 0,
+      bio TEXT,
+      is_public INTEGER NOT NULL DEFAULT 0,
       slack_name TEXT,
       slack_avatar_url TEXT,
       last_text TEXT,
@@ -116,7 +124,7 @@ export function openStore(path: string, cipher: Cipher): Store {
   const added = [
     'last_requested_emoji TEXT', 'last_emoji_url TEXT', 'last_game_id TEXT',
     'show_playing INTEGER NOT NULL DEFAULT 0', 'slack_name TEXT', 'slack_avatar_url TEXT',
-    'show_history INTEGER NOT NULL DEFAULT 0',
+    'show_history INTEGER NOT NULL DEFAULT 0', 'bio TEXT', 'is_public INTEGER NOT NULL DEFAULT 0',
   ];
   for (const column of added) {
     if (!columns.includes(column.split(' ')[0]!)) db.exec(`ALTER TABLE links ADD COLUMN ${column}`);
@@ -149,6 +157,8 @@ export function openStore(path: string, cipher: Cipher): Store {
     lastGameId: row.last_game_id as string | null,
     showPlaying: row.show_playing === 1,
     showHistory: row.show_history === 1,
+    bio: row.bio as string | null,
+    isPublic: row.is_public === 1,
     slackName: row.slack_name as string | null,
     slackAvatarUrl: row.slack_avatar_url as string | null,
     lastText: row.last_text as string | null,
@@ -168,6 +178,11 @@ export function openStore(path: string, cipher: Cipher): Store {
     approximate: row.approximate === 1,
     final: row.final === 1,
   });
+
+  const toPerson = (row: Row) => ({
+    userId: row.user_id as string, name: (row.slack_name as string | null) ?? 'someone', avatarUrl: row.slack_avatar_url as string | null,
+  });
+  const toGame = (row: Row): Game => ({ id: row.id as string, name: row.name as string, hasIcon: row.has_icon === 1 });
 
   const byKey = db.prepare('SELECT * FROM links WHERE team_id = ? AND user_id = ?');
   const byNsaId = db.prepare('SELECT * FROM links WHERE nsa_id = ?');
@@ -198,15 +213,18 @@ export function openStore(path: string, cipher: Cipher): Store {
       }
     },
     listPlaying(teamId, now) {
-      const rows = db.prepare(`SELECT slack_name, slack_avatar_url, id, name, icon IS NOT NULL AS has_icon
+      const rows = db.prepare(`SELECT user_id, slack_name, slack_avatar_url, id, name, icon IS NOT NULL AS has_icon
         FROM links JOIN games ON id = last_game_id
-        WHERE team_id = ? AND state = 'connected' AND show_playing = 1 AND last_expires_at > ?
-        ORDER BY name COLLATE NOCASE, slack_name COLLATE NOCASE`).all(teamId, now) as Row[];
-      return rows.map((row) => ({
-        name: (row.slack_name as string | null) ?? 'someone',
-        avatarUrl: row.slack_avatar_url as string | null,
-        game: { id: row.id as string, name: row.name as string, hasIcon: row.has_icon === 1 },
-      }));
+        WHERE ${IS_SHOWN_PLAYING} AND team_id = ?
+        ORDER BY name COLLATE NOCASE, slack_name COLLATE NOCASE`).all(now, teamId) as Row[];
+      return rows.map((row) => ({ ...toPerson(row), game: toGame(row) }));
+    },
+    listPeople(teamId, now) {
+      const rows = db.prepare(`SELECT user_id, slack_name, slack_avatar_url, id, name, icon IS NOT NULL AS has_icon
+        FROM links LEFT JOIN games ON id = last_game_id AND ${IS_SHOWN_PLAYING}
+        WHERE team_id = ? AND (show_playing = 1 OR show_history = 1)
+        ORDER BY id IS NULL, slack_name COLLATE NOCASE`).all(now, teamId) as Row[];
+      return rows.map((row) => ({ ...toPerson(row), game: row.id === null ? null : toGame(row) }));
     },
     saveGame({ id, name, iconUrl }, playedAt) {
       db.prepare(`INSERT INTO games (id, name, icon_url, last_played_at) VALUES (?, ?, ?, ?)
@@ -290,13 +308,6 @@ export function openStore(path: string, cipher: Cipher): Store {
           row.game_id as string, { minutes: row.minutes as number | null, firstPlayedAt: row.first_played_at as number | null },
         ])),
       };
-    },
-    listSharing(teamId) {
-      const rows = db.prepare(`SELECT user_id, slack_name, slack_avatar_url FROM links
-        WHERE team_id = ? AND show_history = 1 ORDER BY slack_name COLLATE NOCASE`).all(teamId) as Row[];
-      return rows.map((row) => ({
-        userId: row.user_id as string, name: (row.slack_name as string | null) ?? 'someone', avatarUrl: row.slack_avatar_url as string | null,
-      }));
     },
     getSecret(name) {
       const row = db.prepare('SELECT value FROM secrets WHERE name = ?').get(name) as Row | undefined;

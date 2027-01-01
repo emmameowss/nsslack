@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EmojiChoice, HistoryData, Link, LookupResult, Playing, PlaySession, Sharer, SlackStatus } from '../src/types.js';
+import type { EmojiChoice, HistoryData, Link, LookupResult, Person, Playing, PlaySession, SlackStatus } from '../src/types.js';
 import { createWeb } from '../src/web.js';
 
 const BASE = 'https://status.example.com';
@@ -22,8 +22,8 @@ function setup() {
     listPlaying: vi.fn((): Playing[] => []),
     getHidden: vi.fn(() => new Set<string>()),
     setHidden: vi.fn(),
-    listSharing: vi.fn((): Sharer[] => []),
-    getHistory: vi.fn((): HistoryData => ({ sessions: [], totals: new Map() })),
+    listPeople: vi.fn((): Person[] => []),
+    getHistory: vi.fn((_key: { userId: string }, _viewer: 'owner' | 'others'): HistoryData => ({ sessions: [], totals: new Map() })),
   };
   const slack = {
     authorizeUrl: vi.fn((state: string) => `https://slack.com/oauth/v2/authorize?state=${state}`),
@@ -47,7 +47,7 @@ function setup() {
 }
 
 function link(patch: Partial<Link> = {}): Link {
-  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, slackName: null, slackAvatarUrl: null, lastExpiresAt: null, ...patch };
+  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, slackName: null, slackAvatarUrl: null, lastExpiresAt: null, ...patch };
 }
 
 const cookieOf = (res: Response) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
@@ -427,36 +427,25 @@ describe('playing now', () => {
 
   it('needs a sign-in', async () => {
     expect((await get('', '/playing')).headers.get('location')).toBe('/');
-    expect((await post('', '/playing', { show: '1' })).headers.get('location')).toBe('/');
-    expect(t.store.updateLink).not.toHaveBeenCalled();
   });
   it('lists people and stays up to date', async () => {
-    t.store.listPlaying.mockReturnValue([{ name: '<b>Kim', avatarUrl: 'https://avatars.slack-edge.com/k.png', game: smash }]);
+    t.store.listPlaying.mockReturnValue([{ userId: 'U2', name: '<b>Kim', avatarUrl: 'https://avatars.slack-edge.com/k.png', game: smash }]);
     const body = await (await get(cookieOf(await signIn({ state: 'connected' })), '/playing')).text();
     expect(body).toContain('&lt;b&gt;Kim');
     expect(body).toContain('src="https://avatars.slack-edge.com/k.png"');
     expect(body).not.toContain('slack.com/app_redirect');
     expect(body).toContain('data-page="playing"');
+    expect(body).toContain('href="/people/U2"');
     expect(t.store.listPlaying).toHaveBeenCalledWith('T1', NOW);
   });
-  it('is off until you turn it on', async () => {
+  it('sends you to your profile to change sharing', async () => {
     const cookie = cookieOf(await signIn({ state: 'connected' }));
-    const body = await (await get(cookie, '/playing')).text();
-    expect(body).toContain('nobody');
-    expect(body).toContain('show me here');
-    expect((await post(cookie, '/playing', { show: '1' })).headers.get('location')).toBe('/playing');
-    expect(t.store.updateLink.mock.calls).toEqual([[KEY, { showPlaying: true, slackName: 'Robin', slackAvatarUrl: 'https://a' }]]);
-  });
-  it('forgets your name when you turn it off', async () => {
-    const cookie = cookieOf(await signIn({ state: 'connected', showPlaying: true }));
-    expect(await (await get(cookie, '/playing')).text()).toContain('stop showing me');
-    await post(cookie, '/playing', { show: '0' });
-    expect(t.store.updateLink.mock.calls).toEqual([[KEY, { showPlaying: false, slackName: null, slackAvatarUrl: null }]]);
-  });
-  it('changes nothing if Slack is down', async () => {
-    t.slack.getStatus.mockRejectedValue(new Error('down'));
-    const res = await post(cookieOf(await signIn({ state: 'connected' })), '/playing', { show: '1' });
-    expect(res.status).toBe(502);
+    for (const path of ['/playing', '/history']) {
+      const body = await (await get(cookie, path)).text();
+      expect(body).toContain('href="/people/U1"');
+      expect(body).not.toContain('name="show"');
+      expect((await post(cookie, path, { show: '1' })).status).toBe(404);
+    }
     expect(t.store.updateLink).not.toHaveBeenCalled();
   });
 });
@@ -546,35 +535,166 @@ describe('history', () => {
       t.store.getHistory.mockReturnValue(played());
       const text = await (await get(cookie, '/history/U2')).text();
       expect(t.store.getHistory).toHaveBeenCalledWith({ teamId: 'T1', userId: 'U2' }, 'others');
-      expect(text).toContain("Kim's history</h1>");
+      expect(text).toContain('<a href="/people/U2">Kim</a>');
       expect(text).toContain('/history/U2?game=g1');
       expect(text).not.toContain('name="show"');
       expect((await get(cookie, '/history/U2?game=hidden')).status).toBe(404);
     });
-    it('lists other people who share', async () => {
-      t.store.listSharing.mockReturnValue([{ userId: 'U1', name: 'Robin', avatarUrl: null }, { userId: 'U2', name: 'Kim', avatarUrl: null }]);
-      const text = await (await page()).text();
-      expect(text).toContain('href="/history/U2"');
-      expect(text).not.toContain('href="/history/U1"');
-    });
-    it('turns on with your name, or changes nothing if Slack is down', async () => {
-      const cookie = cookieOf(await signIn({ state: 'connected' }));
-      await post(cookie, '/history', { show: '1' });
-      expect(t.store.updateLink).toHaveBeenCalledWith(KEY, { showHistory: true, slackName: 'Robin', slackAvatarUrl: 'https://a' });
-      t.store.updateLink.mockClear();
-      t.slack.getStatus.mockRejectedValue(new Error('down'));
-      expect((await post(cookie, '/history', { show: '1' })).status).toBe(502);
-      expect(t.store.updateLink).not.toHaveBeenCalled();
+  });
+});
+
+describe('profiles', () => {
+  const smash = { id: 'g1', name: 'Smash <3', hasIcon: true };
+  const DAY = 24 * 60 * 60_000;
+  const history = (endedAt = NOW - DAY): HistoryData => ({
+    sessions: [{ id: 1, gameId: 'g1', startedAt: endedAt - 90 * 60_000, lastSeenAt: endedAt, endedAt, approximate: false, final: false, game: smash }],
+    totals: new Map(),
+  });
+  const playing = { showPlaying: true, lastGameId: 'g1', lastExpiresAt: NOW + 1000 } as const;
+  const kim = (patch: Partial<Link> = {}) => t.db.set('U2', link({ userId: 'U2', state: 'connected', slackName: 'Kim', ...patch }));
+  const signedIn = async (patch: Partial<Link> = {}) => cookieOf(await signIn({ state: 'connected', ...patch }));
+  const textOf = async (cookie: string, path = '/people/U2') => (await get(cookie, path)).text();
+
+  beforeEach(() => void t.store.getHistory.mockImplementation(() => history()));
+
+  describe('access', () => {
+    it('gives the same 404 for someone who shares nothing as for nobody', async () => {
+      const cookie = await signedIn();
+      kim({ isPublic: true, bio: 'secret' });
+      const [off, nobody] = await Promise.all([get(cookie, '/people/U2'), get(cookie, '/people/U9')]);
+      expect([off.status, nobody.status]).toEqual([404, 404]);
+      expect(await off.text()).toBe(await nobody.text());
     });
     it.each([
-      ['/history', { showHistory: true, showPlaying: true }, { showHistory: false }],
-      ['/history', { showHistory: true }, { showHistory: false, slackName: null, slackAvatarUrl: null }],
-      ['/playing', { showHistory: true, showPlaying: true }, { showPlaying: false }],
-      ['/playing', { showPlaying: true }, { showPlaying: false, slackName: null, slackAvatarUrl: null }],
-    ])('turning off %s with %o keeps the name only if still needed', async (path, before, change) => {
-      const cookie = cookieOf(await signIn({ state: 'connected', ...before }));
-      await post(cookie, path, { show: '0' });
-      expect(t.store.updateLink).toHaveBeenCalledWith(KEY, change);
+      ['nobody', null],
+      ['not public', { showPlaying: true, showHistory: true }],
+      ['public but sharing nothing', { isPublic: true }],
+    ])('sends signed-out people home: %s', async (_, patch) => {
+      if (patch) kim(patch);
+      const res = await get('', '/people/U2');
+      expect([res.status, res.headers.get('location')]).toEqual([302, '/']);
     });
+    it('opens a public one without signing in, leaving out the details', async () => {
+      kim({ ...playing, showHistory: true, isPublic: true, bio: 'hi' });
+      const res = await get('', '/people/U2');
+      const text = await res.text();
+      expect(res.status).toBe(200);
+      expect(res.headers.get('x-robots-tag')).toBe('noindex');
+      for (const part of ['Kim', 'hi', 'Smash &lt;3', '1h 30m', 'yesterday']) expect(text).toContain(part);
+      for (const part of ['href="/history', 'href="/games', 'you both play', 'sign out']) expect(text).not.toContain(part);
+      expect(text).not.toMatch(/\d\d:\d\d/);
+      expect(t.store.getHistory.mock.calls).toEqual([[{ teamId: 'T1', userId: 'U2' }, 'others']]);
+      expect((await get('', '/history/U2')).headers.get('location')).toBe('/');
+    });
+    it('needs a sign-in for the rest', async () => {
+      expect((await get('', '/people')).headers.get('location')).toBe('/');
+      expect((await post('', '/profile', { bio: 'x' })).headers.get('location')).toBe('/');
+      expect(t.store.updateLink).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('contents', () => {
+    it('shows signed-in people everything shared', async () => {
+      const cookie = await signedIn();
+      kim({ ...playing, showHistory: true, bio: '<i>hi' });
+      const text = await textOf(cookie);
+      for (const part of ['&lt;i&gt;hi', 'you both play', 'href="/history/U2"', 'data-page="profile"']) expect(text).toContain(part);
+      expect(text).not.toContain('action="/profile"');
+    });
+    it('shows only what they share', async () => {
+      const cookie = await signedIn();
+      kim(playing);
+      const now = await textOf(cookie);
+      expect(now).toContain('Smash &lt;3');
+      expect(now).not.toContain('most played');
+      expect(now).not.toContain('/history/U2');
+      expect(t.store.getHistory).not.toHaveBeenCalled();
+      kim({ ...playing, showPlaying: false, showHistory: true });
+      const past = await textOf(cookie);
+      expect(past).toContain('most played');
+      expect(past).not.toContain('data-page="profile"');
+    });
+    it('says when they are not playing, or hid it', async () => {
+      const cookie = await signedIn();
+      kim({ showPlaying: true });
+      expect(await textOf(cookie)).toContain('not playing anything');
+      kim(playing);
+      t.store.getHidden.mockReturnValue(new Set(['g1']));
+      const text = await textOf(cookie);
+      expect(text).toContain('not playing anything');
+      expect(text).not.toContain('Smash');
+    });
+    it('copes with no history, and adds the year to old games', async () => {
+      const cookie = await signedIn();
+      kim({ showHistory: true });
+      t.store.getHistory.mockImplementation(() => history(Date.parse('2025-03-04T12:00:00Z')));
+      expect(await textOf(cookie)).toContain('tue 4 mar 2025');
+      t.store.getHistory.mockImplementation(() => history(Date.parse('2026-12-30T12:00:00Z')));
+      expect(await textOf(cookie)).toMatch(/wed 30 dec</);
+      t.store.getHistory.mockImplementation(() => ({ sessions: [], totals: new Map() }));
+      expect(await textOf(cookie)).toContain('nothing yet');
+    });
+  });
+
+  describe('yours', () => {
+    it('opens even if you share nothing, and says so', async () => {
+      const text = await textOf(await signedIn({ bio: 'hello' }), '/people/U1');
+      for (const part of ['only you can see this', 'value="hello"', 'action="/profile"']) expect(text).toContain(part);
+      expect(text).not.toContain('most played');
+    });
+    it('shows what others see', async () => {
+      const text = await textOf(await signedIn({ showHistory: true }), '/people/U1');
+      expect(text).toContain('most played');
+      expect(text).toContain('href="/history"');
+      expect(text).not.toContain('you both play');
+      expect(t.store.getHistory.mock.calls).toEqual([[KEY, 'others']]);
+    });
+    it('saves everything at once, with your name if it is missing', async () => {
+      const cookie = await signedIn();
+      const res = await post(cookie, '/profile', { bio: ' hi\nthere ', playing: 'on', public: 'on' });
+      expect(res.headers.get('location')).toBe('/people/U1?saved=1');
+      expect(t.store.updateLink.mock.calls).toEqual([[KEY, {
+        bio: 'hi there', showPlaying: true, showHistory: false, isPublic: true, slackName: 'Robin', slackAvatarUrl: 'https://a',
+      }]]);
+    });
+    it('does not ask slack for a name it has', async () => {
+      const cookie = await signedIn({ slackName: 'Robin' });
+      await post(cookie, '/profile', { bio: '', history: 'on' });
+      expect(t.slack.getStatus).not.toHaveBeenCalled();
+      expect(t.store.updateLink).toHaveBeenCalledWith(KEY, { bio: null, showPlaying: false, showHistory: true, isPublic: false });
+    });
+    it('forgets your name and stops being public when you share nothing', async () => {
+      const cookie = await signedIn({ slackName: 'Robin', showHistory: true, isPublic: true });
+      await post(cookie, '/profile', { bio: 'hi', public: 'on' });
+      expect(t.store.updateLink).toHaveBeenCalledWith(KEY, {
+        bio: 'hi', showPlaying: false, showHistory: false, isPublic: false, slackName: null, slackAvatarUrl: null,
+      });
+    });
+    it('keeps what was typed if the bio is too long', async () => {
+      const cookie = await signedIn();
+      const res = await post(cookie, '/profile', { bio: 'x'.repeat(161), history: 'on' });
+      const text = await res.text();
+      expect(res.status).toBe(422);
+      expect(text).toContain('x'.repeat(161));
+      expect(text).toMatch(/name="history"\s+checked/);
+      expect(t.store.updateLink).not.toHaveBeenCalled();
+      expect((await post(cookie, '/profile', { bio: '🎮'.repeat(160) })).status).toBe(303);
+    });
+    it('changes nothing if slack is down', async () => {
+      const cookie = await signedIn();
+      t.slack.getStatus.mockRejectedValue(new Error('down'));
+      expect((await post(cookie, '/profile', { bio: 'hi', history: 'on' })).status).toBe(502);
+      expect(t.store.updateLink).not.toHaveBeenCalled();
+    });
+  });
+
+  it('lists people, with yours at the top', async () => {
+    t.store.listPeople.mockReturnValue([
+      { userId: 'U2', name: '<b>Kim', avatarUrl: null, game: smash }, { userId: 'U1', name: 'Robin', avatarUrl: null, game: null },
+    ]);
+    const text = await textOf(await signedIn(), '/people');
+    for (const part of ['&lt;b&gt;Kim', 'href="/people/U2"', 'Smash &lt;3', 'data-page="people"']) expect(text).toContain(part);
+    expect(text.match(/href="\/people\/U1"/g)).toHaveLength(1);
+    expect(t.store.listPeople).toHaveBeenCalledWith('T1', NOW);
   });
 });

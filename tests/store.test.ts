@@ -146,10 +146,10 @@ describe('games', () => {
     old.updateLink(A, { lastRequested: 'Playing Smash' });
     old.close();
     const db = new DatabaseSync(path);
-    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; ALTER TABLE links DROP COLUMN show_playing; ALTER TABLE links DROP COLUMN show_history; DROP TABLE play_sessions; DROP TABLE game_totals; DROP TABLE hidden_games; DROP TABLE games; DROP TABLE emojis');
+    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; ALTER TABLE links DROP COLUMN show_playing; ALTER TABLE links DROP COLUMN show_history; ALTER TABLE links DROP COLUMN bio; ALTER TABLE links DROP COLUMN is_public; DROP TABLE play_sessions; DROP TABLE game_totals; DROP TABLE hidden_games; DROP TABLE games; DROP TABLE emojis');
     db.close();
     const store = openStore(path, cipher);
-    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null, showPlaying: false, showHistory: false });
+    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null, showPlaying: false, showHistory: false, bio: null, isPublic: false });
     expect(store.getHistory(A, 'owner').sessions).toEqual([]);
   });
 });
@@ -169,11 +169,35 @@ it('lists only people who are playing and want to be shown', () => {
   add('paused', { state: 'paused' });
   add('stopped', { lastGameId: null });
   add('expired', { lastExpiresAt: 50 });
+  add('hidden');
+  store.setHidden({ teamId: 'T1', userId: 'hidden' }, 'g1', true);
   expect(store.listPlaying('T1', 50)).toEqual([
-    { name: 'Robin', avatarUrl: 'https://a', game: { id: 'g2', name: 'ARMS', hasIcon: false } },
-    { name: 'Robin', avatarUrl: null, game: { id: 'g1', name: 'Smash', hasIcon: false } },
+    { userId: 'also', name: 'Robin', avatarUrl: 'https://a', game: { id: 'g2', name: 'ARMS', hasIcon: false } },
+    { userId: 'yes', name: 'Robin', avatarUrl: null, game: { id: 'g1', name: 'Smash', hasIcon: false } },
   ]);
   expect(store.listPlaying('T2', 50)).toEqual([]);
+});
+
+it('lists everyone with a profile, people playing first', () => {
+  const store = openStore(':memory:', cipher);
+  const game = { id: 'g1', name: 'Smash', hasIcon: false };
+  store.saveGame({ id: 'g1', name: 'Smash', iconUrl: null }, 1);
+  const add = (userId: string, patch = {}) => {
+    store.saveSignIn({ teamId: 'T1', userId }, 'x');
+    store.updateLink({ teamId: 'T1', userId }, { state: 'connected', slackName: userId, lastGameId: 'g1', lastExpiresAt: 100, ...patch });
+  };
+  add('nothing', { isPublic: true, bio: 'hi' });
+  add('history', { showHistory: true });
+  add('zed', { showPlaying: true });
+  add('paused', { showPlaying: true, state: 'paused' });
+  add('expired', { showPlaying: true, lastExpiresAt: 50 });
+  add('hidden', { showPlaying: true });
+  store.setHidden({ teamId: 'T1', userId: 'hidden' }, 'g1', true);
+  expect(store.listPeople('T1', 50)).toEqual([
+    { userId: 'zed', name: 'zed', avatarUrl: null, game },
+    ...['expired', 'hidden', 'history', 'paused'].map((userId) => ({ userId, name: userId, avatarUrl: null, game: null })),
+  ]);
+  expect(store.listPeople('T2', 50)).toEqual([]);
 });
 
 describe('history', () => {
@@ -219,14 +243,6 @@ describe('history', () => {
     store.saveTotal(A, 'g1', { minutes: 90, firstPlayedAt: T });
     store.saveTotal(A, 'g1', { minutes: null, firstPlayedAt: null });
     expect(store.getHistory(A, 'owner').totals.get('g1')).toEqual({ minutes: null, firstPlayedAt: T });
-  });
-  it('lists only people who share, in that workspace', () => {
-    const store = open();
-    expect(store.getLink(A)!.showHistory).toBe(false);
-    expect(store.listSharing('T1')).toEqual([]);
-    store.updateLink(B, { showHistory: true, slackName: 'Kim' });
-    expect(store.listSharing('T1')).toEqual([{ userId: 'U2', name: 'Kim', avatarUrl: null }]);
-    expect(store.listSharing('T2')).toEqual([]);
   });
   it('is deleted with the person', () => {
     const store = open();

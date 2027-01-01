@@ -1,5 +1,5 @@
 import { BREAK_MS } from './sessions.js';
-import type { Game, HistoryData } from './types.js';
+import type { Game, GameTotal, HistoryData } from './types.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -119,17 +119,37 @@ function findTrends(sessions: SessionView[], zone: Zone, now: number): HistoryVi
   };
 }
 
-/** Null if there are no sessions of that game. */
-export function buildHistory(
-  data: HistoryData, { now, zone, week: asked = '', gameId }: { now: number; zone: Zone; week?: string; gameId?: string },
-): HistoryView | null {
-  const sessions = data.sessions.filter((s) => gameId === undefined || s.gameId === gameId).map((s): SessionView => {
+export function toViews(data: HistoryData, now: number): SessionView[] {
+  return data.sessions.map((s) => {
     const running = s.endedAt === null && now - s.lastSeenAt <= BREAK_MS;
     return {
       game: s.game, startedAt: s.startedAt, endedAt: s.endedAt ?? s.lastSeenAt, running,
       approximate: s.approximate || (s.endedAt === null && !running),
     };
   });
+}
+
+export function groupByGame(sessions: SessionView[]): Map<string, SessionView[]> {
+  const byGame = new Map<string, SessionView[]>();
+  for (const s of sessions) {
+    const played = byGame.get(s.game.id);
+    if (played) played.push(s);
+    else byGame.set(s.game.id, [s]);
+  }
+  return byGame;
+}
+
+/** Nintendo's total, or what we've seen if it didn't say. */
+export function allTimeOf(played: SessionView[], total?: GameTotal): { allTime: number; sinceRecording: boolean } {
+  const minutes = total?.minutes ?? null;
+  return { allTime: Math.max((minutes ?? 0) * MINUTE, sum(played.map(lengthOf))), sinceRecording: minutes === null };
+}
+
+/** Null if there are no sessions of that game. */
+export function buildHistory(
+  data: HistoryData, { now, zone, week: asked = '', gameId }: { now: number; zone: Zone; week?: string; gameId?: string },
+): HistoryView | null {
+  const sessions = toViews(data, now).filter((s) => gameId === undefined || s.game.id === gameId);
   if (gameId !== undefined && !sessions.length) return null;
 
   const today = zone.dateOf(now);
@@ -145,21 +165,11 @@ export function buildHistory(
   const total = playedIn(sessions, start, end);
   const compareTo = isCurrent ? zone.startOf(addDays(today, -7)) + now - zone.startOf(today) : start;
 
-  const byGame = new Map<string, SessionView[]>();
-  for (const s of sessions) {
-    const played = byGame.get(s.game.id);
-    if (played) played.push(s);
-    else byGame.set(s.game.id, [s]);
-  }
-  const games = [...byGame].map(([id, played]) => {
-    const minutes = data.totals.get(id)?.minutes ?? null;
-    return {
-      game: played[0]!.game,
-      week: playedIn(played, start, end),
-      allTime: Math.max((minutes ?? 0) * MINUTE, sum(played.map(lengthOf))),
-      sinceRecording: minutes === null,
-    };
-  }).sort((a, b) => b.week - a.week || b.allTime - a.allTime).slice(0, MAX_GAMES);
+  const games = [...groupByGame(sessions)].map(([id, played]) => ({
+    game: played[0]!.game,
+    week: playedIn(played, start, end),
+    ...allTimeOf(played, data.totals.get(id)),
+  })).sort((a, b) => b.week - a.week || b.allTime - a.allTime).slice(0, MAX_GAMES);
 
   return {
     week,

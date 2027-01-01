@@ -14,6 +14,12 @@ const patch = (p: Partial<Link>) => {
   if (link) link = { ...link, ...p };
 };
 const reset = { state: 'new', nickname: null, codeLast4: null } as const;
+const blank: Link = { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, slackName: null, slackAvatarUrl: null, lastExpiresAt: null };
+// Public, so it opens signed out too: /people/U2
+const kim: Link = {
+  ...blank, userId: 'U2', state: 'connected', slackName: 'Kim', bio: 'mostly mario kart, sorry', showPlaying: true, showHistory: true, isPublic: true,
+  lastGameId: 'g1', lastExpiresAt: Infinity,
+};
 
 const links: Omit<Links, 'endStatus'> = {
   async lookup(_key, code) {
@@ -81,16 +87,19 @@ const sample = (salt: number): HistoryData => ({
 const app = createWeb({
   config: { baseUrl, sessionSecret: 'preview-only', slackTeamId: KEY.teamId, sourceUrl: 'https://github.com' },
   store: {
-    getLink: ({ userId }) => userId === KEY.userId ? link : userId === 'U2' && link ? { ...link, userId, slackName: 'Kim', showHistory: true } : null,
+    getLink: ({ userId }) => userId === KEY.userId ? link : userId === 'U2' ? kim : null,
     updateLink: (_key, p) => patch(p),
     listPlaying: () => [
-      { name: 'Kim', avatarUrl: null, game: games[1]! },
-      ...(link?.showPlaying && link.lastRequested ? [{ name: 'Robin', avatarUrl: link.slackAvatarUrl, game: games[1]! }] : []),
-      { name: 'Ash', avatarUrl: null, game: games[4]! },
+      { userId: 'U2', name: 'Kim', avatarUrl: null, game: games[1]! },
+      ...(link?.showPlaying && link.lastRequested ? [{ userId: 'U1', name: 'Robin', avatarUrl: link.slackAvatarUrl, game: games[1]! }] : []),
+      { userId: 'U3', name: 'Ash', avatarUrl: null, game: games[4]! },
     ],
     listGames: () => games,
     getGame: (id) => games.find((g) => g.id === id) ?? null,
-    listSharing: () => [{ userId: 'U2', name: 'Kim', avatarUrl: null }],
+    listPeople: () => [
+      { userId: 'U2', name: 'Kim', avatarUrl: null, game: games[1]! },
+      { userId: 'U3', name: 'Ash', avatarUrl: null, game: null },
+    ],
     getHistory: ({ userId }) => sample(userId === 'U2' ? 5 : 1),
     getHidden: () => hidden,
     setHidden: (_key, id, hide) => void (hide ? hidden.add(id) : hidden.delete(id)),
@@ -101,7 +110,7 @@ const app = createWeb({
       else emojis.delete(id);
     },
     saveSignIn: () => {
-      link ??= { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, slackName: null, slackAvatarUrl: null, lastExpiresAt: null };
+      link ??= { ...blank };
     },
   },
   slack: {

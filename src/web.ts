@@ -7,8 +7,10 @@ import { secureHeaders } from 'hono/secure-headers';
 import { assets } from './assets.js';
 import { buildHistory, createZone } from './history.js';
 import { historyPage } from './history-page.js';
+import { buildProfile, cleanBio, hasProfile, MAX_BIO, playingNow } from './profile.js';
+import { peoplePage, profilePage, type Settings } from './profile-page.js';
 import {
-  accountPage, codePage, confirmPage, PAGE_SIZE, emojiErrors, errorPage, gamesPage, gamesUrl, layout, playingPage, messages, notices, signedOutPage, waitingPage, type Html,
+  accountPage, codePage, confirmPage, PAGE_SIZE, emojiErrors, errorPage, gamesPage, gamesUrl, layout, playingPage, messages, notices, profileUrl, signedOutPage, waitingPage, type Html,
 } from './pages.js';
 import { IMAGE_HOSTS } from './slack.js';
 import { EMOJI, normalizeEmoji } from './status.js';
@@ -26,7 +28,7 @@ const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax'
 
 export interface WebDeps {
   config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
-  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'listPlaying' | 'getGame' | 'getHistory' | 'listSharing'>;
+  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'listPlaying' | 'getGame' | 'getHistory' | 'listPeople'>;
   slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke' | 'getStatus'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
@@ -50,22 +52,44 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
 
   const renderNotFound = (c: Context) => render(c, 'not found', errorPage('404', html`there's nothing here`), { status: 404 });
 
+  function zoneOf(c: Context) {
+    const theirs = createZone(getCookie(c, 'tz') ?? '');
+    return { zone: theirs ?? createZone('UTC')!, zoneKnown: theirs !== null };
+  }
+
   function renderHistory(c: Context, owner: Link, viewer: Link) {
     const isOwn = owner.userId === viewer.userId;
-    const theirs = createZone(getCookie(c, 'tz') ?? '');
-    const zone = theirs ?? createZone('UTC')!;
+    const { zone, zoneKnown } = zoneOf(c);
     const view = buildHistory(store.getHistory(keyOf(owner), isOwn ? 'owner' : 'others'), {
       now: now(), zone, week: c.req.query('week'), gameId: c.req.query('game'),
     });
     if (!view) return renderNotFound(c);
     const name = isOwn ? null : owner.slackName ?? 'someone';
     return render(c, name ? `${name}'s history` : 'history', historyPage({
-      view, zone, zoneKnown: theirs !== null, now: now(), owner: name,
+      view, zone, zoneKnown, now: now(), owner: name, userId: owner.userId,
       basePath: isOwn ? '/history' : `/history/${encodeURIComponent(owner.userId)}`,
-      sharing: isOwn
-        ? { on: owner.showHistory, people: store.listSharing(owner.teamId).filter((p) => p.userId !== owner.userId) }
-        : null,
     }), { signedIn: true });
+  }
+
+  /** Check they may see it first. No viewer means they're signed out. */
+  function renderProfile(c: Context, owner: Link, viewer: Link | null, { saved, typed }: { saved?: boolean; typed?: Settings } = {}) {
+    const isOwn = owner.userId === viewer?.userId;
+    const { zone } = zoneOf(c);
+    const gameId = playingNow(owner, store.getHidden(keyOf(owner)), now());
+    const profile = owner.showHistory
+      ? buildProfile(store.getHistory(keyOf(owner), 'others'), {
+          now: now(), zone, viewer: viewer && !isOwn ? store.getHistory(keyOf(viewer), 'others') : null,
+        })
+      : null;
+    const name = owner.slackName ?? (isOwn ? 'your profile' : 'someone');
+    // Public links are for people they gave it to, not search engines.
+    c.header('X-Robots-Tag', 'noindex');
+    return render(c, name, profilePage({
+      name, avatarUrl: owner.slackAvatarUrl, bio: owner.bio, profile, today: zone.dateOf(now()),
+      playing: owner.showPlaying ? { game: gameId ? store.getGame(gameId) : null } : null,
+      historyUrl: !viewer || !owner.showHistory ? null : isOwn ? '/history' : `/history/${encodeURIComponent(owner.userId)}`,
+      settings: isOwn ? { ...settingsOf(typed ?? owner), isShared: hasProfile(owner), tooLong: typed !== undefined, saved: saved ?? false } : null,
+    }), { signedIn: viewer !== null, status: typed ? 422 : 200 });
   }
 
   async function currentLink(c: Context): Promise<Link | null> {
@@ -224,7 +248,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const link = await currentLink(c);
     if (!link) return c.redirect('/');
     const people = store.listPlaying(link.teamId, now());
-    return render(c, 'playing now', playingPage(people, link), { signedIn: true });
+    return render(c, 'playing now', playingPage(people, link.userId), { signedIn: true });
   });
 
   app.get('/history', async (c) => {
@@ -241,24 +265,46 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     return owner?.showHistory ? renderHistory(c, owner, link) : renderNotFound(c);
   });
 
-  const sharing = [['/playing', 'showPlaying', 'showHistory'], ['/history', 'showHistory', 'showPlaying']] as const;
-  for (const [path, setting, other] of sharing) {
-    app.post(path, async (c) => {
-      const link = await currentLink(c);
-      if (!link) return c.redirect('/', 303);
-      if ((await c.req.parseBody()).show !== '1') {
-        store.updateLink(keyOf(link), { [setting]: false, ...(!link[other] && { slackName: null, slackAvatarUrl: null }) });
-        return c.redirect(path, 303);
-      }
+  app.get('/people', async (c) => {
+    const link = await currentLink(c);
+    if (!link) return c.redirect('/');
+    const people = store.listPeople(link.teamId, now()).filter((p) => p.userId !== link.userId);
+    return render(c, 'people', peoplePage(people, link.userId), { signedIn: true });
+  });
+
+  app.get('/people/:userId', async (c) => {
+    const viewer = await currentLink(c);
+    const userId = c.req.param('userId');
+    if (viewer?.userId === userId) return renderProfile(c, viewer, viewer, { saved: c.req.query('saved') === '1' });
+    const owner = store.getLink({ teamId: viewer?.teamId ?? config.slackTeamId, userId });
+    if (owner && hasProfile(owner) && (viewer || owner.isPublic)) return renderProfile(c, owner, viewer);
+    return viewer ? renderNotFound(c) : c.redirect('/');
+  });
+
+  app.post('/profile', async (c) => {
+    const link = await currentLink(c);
+    if (!link) return c.redirect('/', 303);
+    const body = await c.req.parseBody();
+    const bio = cleanBio(typeof body.bio === 'string' ? body.bio : '');
+    const choices = { showPlaying: body.playing === 'on', showHistory: body.history === 'on' };
+    const shares = choices.showPlaying || choices.showHistory;
+    if ([...bio].length > MAX_BIO) {
+      return renderProfile(c, link, link, { typed: { ...choices, bio, isPublic: body.public === 'on' } });
+    }
+
+    let who = {};
+    if (!shares) who = { slackName: null, slackAvatarUrl: null };
+    else if (!link.slackName) {
       try {
         const { name, avatarUrl } = await slack.getStatus(link.slackToken);
-        store.updateLink(keyOf(link), { [setting]: true, slackName: name ?? null, slackAvatarUrl: avatarUrl ?? null });
+        who = { slackName: name ?? null, slackAvatarUrl: avatarUrl ?? null };
       } catch {
-        return render(c, 'slack broke', errorPage("couldn't get your name from slack", html`try again in a minute`), { status: 502, signedIn: true });
+        return render(c, 'slack broke', errorPage("couldn't get your name from slack", html`nothing was saved. try again in a minute`), { status: 502, signedIn: true });
       }
-      return c.redirect(path, 303);
-    });
-  }
+    }
+    store.updateLink(keyOf(link), { bio: bio || null, ...choices, isPublic: shares && body.public === 'on', ...who });
+    return c.redirect(`${profileUrl(link.userId)}?saved=1`, 303);
+  });
 
   app.get('/games', async (c) => {
     const link = await currentLink(c);
@@ -346,6 +392,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
 }
 
 const keyOf = ({ teamId, userId }: UserKey): UserKey => ({ teamId, userId });
+const settingsOf = ({ bio, showPlaying, showHistory, isPublic }: Settings): Settings => ({ bio, showPlaying, showHistory, isPublic });
 const showOf = (value: unknown) => Math.max(PAGE_SIZE, Math.floor(Number(value)) || 0);
 /** So "pokemon" finds "Pokémon". */
 const searchable = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();

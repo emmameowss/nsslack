@@ -7,7 +7,7 @@ export type Html = ReturnType<typeof html>;
 
 const themeUrl = assetUrl('theme.js');
 const codeUrl = assetUrl('code.js');
-const liveUrl = assetUrl('live.js');
+export const liveUrl = assetUrl('live.js');
 const gamesJsUrl = assetUrl('games.js');
 const bootstrapUrl = assetUrl('bootstrap.css');
 const appUrl = assetUrl('app.css');
@@ -36,15 +36,16 @@ export function layout(o: LayoutOptions, content: Html): Html {
     <div class="container">
       <a class="navbar-brand fw-medium" href="/">nsslack</a>
       ${o.signedIn
-        ? html`<div class="d-flex flex-wrap align-items-center column-gap-3 row-gap-2">
+        ? html`<div class="d-flex flex-wrap align-items-center column-gap-3 row-gap-2 order-2 order-sm-1 ms-sm-auto me-sm-3">
             <a class="link-body-emphasis text-decoration-none small" href="/">home</a>
             <a class="link-body-emphasis text-decoration-none small" href="/playing">playing</a>
+            <a class="link-body-emphasis text-decoration-none small" href="/people">people</a>
             <a class="link-body-emphasis text-decoration-none small" href="/history">history</a>
             <a class="link-body-emphasis text-decoration-none small" href="/games">games</a>
-            <form method="post" action="/sign-out">
-              <button class="btn btn-sm btn-outline-secondary">sign out</button>
-            </form>
-          </div>`
+          </div>
+          <form class="order-1 order-sm-2" method="post" action="/sign-out">
+            <button class="btn btn-sm btn-outline-secondary">sign out</button>
+          </form>`
         : ''}
     </div>
   </nav>
@@ -217,15 +218,15 @@ export const gameIcon = ({ id, hasIcon }: Pick<Game, 'id' | 'hasIcon'>, fallback
   ? html`<img class="game-icon rounded" src="/games/${id}/icon" alt="" loading="lazy">`
   : html`<span class="game-icon rounded bg-body-tertiary border text-body-secondary">${icon(fallback)}</span>`;
 
-export function playingPage(people: Playing[], { showPlaying }: Link): Html {
-  const person = ({ name, avatarUrl, game }: Playing) => html`
+export const avatar = (url: string | null) => url ? html`<img class="avatar rounded" src="${url}" alt="">` : '';
+export const profileUrl = (userId: string) => `/people/${encodeURIComponent(userId)}`;
+
+export function playingPage(people: Playing[], ownId: string): Html {
+  const person = ({ userId, name, avatarUrl, game }: Playing) => html`
     <li class="d-flex align-items-center gap-3 border-top py-3">
       ${gameIcon(game)}
       <div class="text-break">
-        <div>
-          ${avatarUrl ? html`<img class="avatar rounded" src="${avatarUrl}" alt="">` : ''}
-          ${name}
-        </div>
+        <div>${avatar(avatarUrl)} <a class="link-body-emphasis text-decoration-none" href="${profileUrl(userId)}">${name}</a></div>
         <div class="small text-body-secondary">${game.name}</div>
       </div>
     </li>`;
@@ -237,14 +238,7 @@ export function playingPage(people: Playing[], { showPlaying }: Link): Html {
         ? html`<ul class="list-unstyled mb-0">${people.map(person)}</ul>`
         : html`<p class="text-body-secondary">nobody right now, or they're not showing it</p>`}
     </div>
-    <form class="border-top pt-3" method="post" action="/playing">
-      <p class="small text-body-secondary">${showPlaying
-        ? "you're on this page when you play something. games you hide don't show up"
-        : "you're not on this page. if you turn it on, anyone signed in here can see your name and what you're playing"}</p>
-      <button class="btn ${showPlaying ? 'btn-outline-secondary' : 'btn-primary'} w-100" name="show" value="${showPlaying ? '0' : '1'}">
-        ${showPlaying ? 'stop showing me' : 'show me here'}
-      </button>
-    </form>
+    <p class="small border-top pt-3 mb-0"><a href="${profileUrl(ownId)}">choose what you share</a></p>
     <script src="${liveUrl}"></script>`);
 }
 

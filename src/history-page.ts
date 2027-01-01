@@ -1,10 +1,10 @@
 import { html } from 'hono/html';
 import { assetUrl, icon } from './assets.js';
 import { formatDuration, type HistoryView, type SessionView, type Zone } from './history.js';
-import type { Sharer } from './types.js';
-import { card, gameIcon, type Html } from './pages.js';
+import { card, gameIcon, profileUrl, type Html } from './pages.js';
 
-const historyUrl = assetUrl('history.js');
+/** Saves the viewer's time zone. */
+export const zoneUrl = assetUrl('history.js');
 const MAX_BAR = 7;
 const DAY = 24 * 60 * 60_000;
 
@@ -15,10 +15,9 @@ export interface HistoryPageOptions {
   zoneKnown: boolean;
   basePath: string;
   now: number;
-  /** Null on your own page. */
+  /** Whose it is. Null on your own page. */
   owner: string | null;
-  /** Null on someone else's. */
-  sharing: { on: boolean; people: Sharer[] } | null;
+  userId: string;
 }
 
 const dateText = (date: string, options: Intl.DateTimeFormatOptions) =>
@@ -27,6 +26,12 @@ const weekday = (date: string) => dateText(date, { weekday: 'short' });
 const shortDate = (date: string) => dateText(date, { day: 'numeric', month: 'short' });
 const hour = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
+export function dayName(date: string, today: string): string {
+  if (date === today) return 'today';
+  if (Date.parse(today) - Date.parse(date) === DAY) return 'yesterday';
+  return `${weekday(date)} ${shortDate(date)}`;
+}
+
 function changeText({ change, isCurrent }: HistoryView): string {
   if (change === null) return '';
   const than = isCurrent ? 'at this point last week' : 'the week before';
@@ -34,25 +39,7 @@ function changeText({ change, isCurrent }: HistoryView): string {
   return `${formatDuration(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than ${than}`;
 }
 
-const sharingCards = ({ on, people }: { on: boolean; people: Sharer[] }) => html`
-  ${people.length ? html`<div class="mt-3">${card(html`
-    <h2 class="h6">people</h2>
-    <ul class="list-unstyled mb-0">${people.map(({ userId, name, avatarUrl }) => html`
-      <li class="py-1 text-break">${avatarUrl ? html`<img class="avatar rounded" src="${avatarUrl}" alt="">` : ''}
-        <a href="/history/${encodeURIComponent(userId)}">${name}</a></li>`)}
-    </ul>`)}</div>` : ''}
-  <div class="mt-3">${card(html`
-    <h2 class="h6">sharing</h2>
-    <form method="post" action="/history">
-      <p class="small text-body-secondary">${on
-        ? "anyone signed in here can see this. hidden games don't show up"
-        : 'only you can see this. if you turn sharing on, anyone signed in here can see your name, your games and exactly when you played, including everything so far. hidden games stay hidden'}</p>
-      <button class="btn ${on ? 'btn-outline-secondary' : 'btn-primary'} w-100" name="show" value="${on ? '0' : '1'}">
-        ${on ? 'stop sharing' : 'let others see my history'}
-      </button>
-    </form>`)}</div>`;
-
-export function historyPage({ view, zone, zoneKnown, basePath, now, owner, sharing }: HistoryPageOptions): Html {
+export function historyPage({ view, zone, zoneKnown, basePath, now, owner, userId }: HistoryPageOptions): Html {
   const { days, games, trends, game } = view;
   const url = (o: { week?: string | null; game?: string | null }) => {
     const params = new URLSearchParams();
@@ -60,16 +47,12 @@ export function historyPage({ view, zone, zoneKnown, basePath, now, owner, shari
     if (o.game) params.set('game', o.game);
     return params.size ? `${basePath}?${params}` : basePath;
   };
-  const heading = owner ? html`${owner}'s history` : 'history';
+  const heading = owner ? html`<a href="${profileUrl(userId)}">${owner}</a>'s history` : 'history';
   const week = view.isCurrent ? null : view.week;
   const gameId = game?.game.id;
   const most = Math.max(...days.map((day) => day.total));
   const listed = days.filter((day) => day.sessions.length).reverse();
-  const dayName = (date: string) => {
-    if (date === zone.dateOf(now)) return 'today';
-    if (Date.parse(zone.dateOf(now)) - Date.parse(date) === DAY) return 'yesterday';
-    return `${weekday(date)} ${shortDate(date)}`;
-  };
+  const today = zone.dateOf(now);
 
   const session = (s: SessionView) => html`
     <li class="d-flex align-items-center gap-3 border-top py-3">
@@ -114,7 +97,7 @@ export function historyPage({ view, zone, zoneKnown, basePath, now, owner, shari
       <div class="mt-3">${card(html`
         ${listed.length
           ? listed.map((day, i) => html`
-              <h2 class="h6 ${i ? 'mt-4' : ''}">${dayName(day.date)} <span class="text-body-secondary">· ${day.total ? formatDuration(day.total) : 'under 1m'}</span></h2>
+              <h2 class="h6 ${i ? 'mt-4' : ''}">${dayName(day.date, today)} <span class="text-body-secondary">· ${day.total ? formatDuration(day.total) : 'under 1m'}</span></h2>
               <ul class="list-unstyled mb-0">${day.sessions.map(session)}</ul>`)
           : html`<p class="mb-0 text-body-secondary">nothing this week</p>`}
         ${listed.some((day) => day.sessions.some((s) => s.approximate))
@@ -142,6 +125,6 @@ export function historyPage({ view, zone, zoneKnown, basePath, now, owner, shari
           <dt class="fw-normal text-body-secondary">longest session</dt><dd class="mb-0 text-end">${formatDuration(trends.longest)}</dd>
           <dt class="fw-normal text-body-secondary">average session</dt><dd class="mb-0 text-end">${formatDuration(trends.average)}</dd>
         </dl>`)}</div>` : ''}`}
-    ${sharing ? sharingCards(sharing) : ''}
-    <script src="${historyUrl}"></script>`;
+    ${owner ? '' : html`<p class="small text-center mt-3 mb-0"><a href="${profileUrl(userId)}">choose what you share</a></p>`}
+    <script src="${zoneUrl}"></script>`;
 }
