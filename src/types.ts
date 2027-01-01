@@ -10,6 +10,8 @@ export interface Config {
   nxapiClientId: string;
   alertWebhookUrl: string | null;
   sourceUrl: string;
+  /** Slack IDs of people who can open /admin. */
+  adminUserIds: string[];
 }
 
 export interface UserKey {
@@ -53,6 +55,8 @@ export interface Link extends UserKey {
   /** What Slack stored, which can differ. */
   lastText: string | null;
   lastEmoji: string | null;
+  /** When we last set or cleared it. */
+  lastStatusAt: number | null;
   /** When we clear it ourselves if Nintendo stops answering. Epoch ms, like all times here. */
   lastExpiresAt: number | null;
   /** Their own status, to put back after the game. */
@@ -245,9 +249,19 @@ export interface Links {
   endStatus(link: Link): Promise<void>;
 }
 
+export interface Health {
+  lastSuccessAt: number | null;
+  /** Null unless Nintendo is failing. */
+  nintendoError: string | null;
+  retryAt: number | null;
+  slackPausedUntil: number | null;
+  /** People whose Slack update failed in the last check. */
+  failedUpdates: number;
+}
+
 export interface Worker {
   tick(): Promise<void>;
   /** Accepts requests from people who just started waiting. True if any were. */
   checkRequests(): Promise<boolean>;
-  health(): { lastSuccessAt: number | null };
+  health(): Health;
 }

@@ -19,7 +19,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'nsslack-'));
   config = {
     baseUrl: 'https://x.example', port: 0, dbPath: join(dir, 'db.sqlite'), encryptionKey: randomBytes(32), sessionSecret: 's'.repeat(32),
-    slackClientId: '', slackClientSecret: '', slackTeamId: 'T1', nxapiClientId: '', alertWebhookUrl: null, sourceUrl: 'https://src.example',
+    slackClientId: '', slackClientSecret: '', slackTeamId: 'T1', nxapiClientId: '', alertWebhookUrl: null, sourceUrl: 'https://src.example', adminUserIds: [],
   };
   vi.spyOn(console, 'log').mockImplementation(() => {});
   nintendo.listFriends.mockReset().mockResolvedValue([]);

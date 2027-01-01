@@ -609,3 +609,41 @@ describe('history', () => {
     expect(w.link()).toMatchObject({ slackName: 'Robin' });
   });
 });
+
+describe('health for admins', () => {
+  it('reports Nintendo failing and when it tries again', async () => {
+    w.nintendo.listFriends.mockRejectedValueOnce(Object.assign(new Error('secret'), { status: 503 }));
+    const start = w.clock.now;
+    await w.worker.tick();
+    expect(w.worker.health()).toMatchObject({ nintendoError: 'Error 503', retryAt: start + MIN });
+    w.clock.now += MIN;
+    await w.worker.tick();
+    expect(w.worker.health()).toMatchObject({ nintendoError: null, retryAt: null, lastSuccessAt: w.clock.now });
+  });
+  it('counts failed updates, and notes when a status changes', async () => {
+    w.add('U1');
+    w.play('U1', 'Smash');
+    w.slack.setStatus.mockRejectedValueOnce(new Error('down'));
+    await tick();
+    expect(w.worker.health().failedUpdates).toBe(1);
+    expect(w.link()?.lastStatusAt).toBeNull();
+    const at = w.clock.now;
+    await tick(2);
+    expect(w.worker.health().failedUpdates).toBe(0);
+    expect(w.link()?.lastStatusAt).toBe(at);
+    w.play('U1', null);
+    const ended = w.clock.now;
+    await tick();
+    expect(w.link()?.lastStatusAt).toBe(ended);
+  });
+  it('says while Slack is limiting us', async () => {
+    w.add('U1');
+    w.play('U1', 'Smash');
+    w.slack.getStatus.mockRejectedValueOnce(new SlackRateLimited(5 * MIN));
+    const until = w.clock.now + 5 * MIN;
+    await tick();
+    expect(w.worker.health().slackPausedUntil).toBe(until);
+    w.clock.now = until;
+    expect(w.worker.health().slackPausedUntil).toBeNull();
+  });
+});

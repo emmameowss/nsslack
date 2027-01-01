@@ -3,7 +3,7 @@ import { serve } from '@hono/node-server';
 import type { ApiKeyInfo, HistoryData, Link, Links, UserKey } from '../src/types.js';
 import { createWeb } from '../src/web.js';
 
-const port = 3000;
+const port = Number(process.env.PORT || 3000);
 const baseUrl = `http://localhost:${port}`;
 const KEY: UserKey = { teamId: 'T1', userId: 'U1' };
 
@@ -15,12 +15,17 @@ const patch = (p: Partial<Link>) => {
   if (link) link = { ...link, ...p };
 };
 const reset = { state: 'new', nickname: null, codeLast4: null } as const;
-const blank: Link = { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, slackName: null, slackAvatarUrl: null, lastExpiresAt: null };
+const blank: Link = { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, lastStatusAt: null, slackName: null, slackAvatarUrl: null, lastExpiresAt: null };
 // Public, so it opens signed out too: /people/U2
 const kim: Link = {
   ...blank, userId: 'U2', state: 'connected', slackName: 'Kim', bio: 'mostly mario kart, sorry', showPlaying: true, showHistory: true, isPublic: true,
   lastGameId: 'g1', lastExpiresAt: Infinity,
 };
+
+const others = new Map<string, Link>([kim, { ...blank, userId: 'U3', state: 'paused', slackName: 'Ash' } as Link,
+  { ...blank, userId: 'U4', state: 'waiting', slackName: 'Sam', waitingSince: Date.now() - 7_500_000 } as Link].map((l) => [l.userId, l]));
+// Set DOWN=1 to see an outage on /admin.
+const isDown = Boolean(process.env.DOWN);
 
 const links: Omit<Links, 'endStatus'> = {
   async lookup(_key, code) {
@@ -51,7 +56,8 @@ const links: Omit<Links, 'endStatus'> = {
   async resume() {
     patch({ state: 'connected' });
   },
-  async disconnect() {
+  async disconnect({ userId }) {
+    if (userId !== KEY.userId) return others.delete(userId);
     link = null;
     apiKey = null;
     return true;
@@ -94,9 +100,10 @@ const sample = (salt: number): HistoryData => ({
 });
 
 const app = createWeb({
-  config: { baseUrl, sessionSecret: 'preview-only', slackTeamId: KEY.teamId, sourceUrl: 'https://github.com' },
+  config: { baseUrl, sessionSecret: 'preview-only', slackTeamId: KEY.teamId, sourceUrl: 'https://github.com', adminUserIds: [KEY.userId] },
   store: {
-    getLink: ({ userId }) => userId === KEY.userId ? link : userId === 'U2' ? kim : null,
+    getLink: ({ userId }) => userId === KEY.userId ? link : others.get(userId) ?? null,
+    listLinks: () => [...(link ? [{ ...link, slackName: 'Robin', lastStatusAt: Date.now() - 65_000 }] : []), ...others.values()],
     updateLink: (_key, p) => patch(p),
     setApiKey: (_key, hash, now) => void (apiKey = { hash, createdAt: now, lastUsedAt: null }),
     deleteApiKey: () => void (apiKey = null),
@@ -138,7 +145,12 @@ const app = createWeb({
   },
   nintendo: { botFriendCode: async () => '1234-5678-9012' },
   links,
-  worker: { health: () => ({ lastSuccessAt: Date.now() }) },
+  worker: {
+    health: () => isDown
+      ? { lastSuccessAt: Date.now() - 840_000, nintendoError: 'TimeoutError', retryAt: Date.now() + 240_000, slackPausedUntil: null, failedUpdates: 2 }
+      : { lastSuccessAt: Date.now() - 20_000, nintendoError: null, retryAt: null, slackPausedUntil: null, failedUpdates: 0 },
+  },
+  lastBackupAt: () => Date.now() - 5 * HOUR,
 });
 
 serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, () => console.log(`Preview: ${baseUrl}`));

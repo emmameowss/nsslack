@@ -86,12 +86,13 @@ describe('config', () => {
     SLACK_CLIENT_ID: 'a', SLACK_CLIENT_SECRET: 'b', SLACK_TEAM_ID: 'T1', NXAPI_AUTH_CLIENT_ID: 'c', SOURCE_URL: 'https://src.example',
   };
   it('reads settings', () => {
-    expect(loadConfig(env)).toMatchObject({ baseUrl: 'https://x.example', port: 3000, dbPath: 'data/nsslack.sqlite', alertWebhookUrl: null });
+    expect(loadConfig(env)).toMatchObject({ baseUrl: 'https://x.example', port: 3000, dbPath: 'data/nsslack.sqlite', alertWebhookUrl: null, adminUserIds: [] });
+    expect(loadConfig({ ...env, ADMIN_USER_IDS: 'U012AB, W34' }).adminUserIds).toEqual(['U012AB', 'W34']);
   });
   it('names everything missing', () => {
     expect(() => loadConfig({ ...env, SLACK_TEAM_ID: '', SOURCE_URL: undefined })).toThrow(/SLACK_TEAM_ID, SOURCE_URL/);
   });
-  it.each([{ ENCRYPTION_KEY: 'short' }, { SESSION_SECRET: 'short' }, { BASE_URL: 'http://x.example' }, { PORT: 'abc' }])('rejects %o', (bad) => {
+  it.each([{ ENCRYPTION_KEY: 'short' }, { SESSION_SECRET: 'short' }, { BASE_URL: 'http://x.example' }, { PORT: 'abc' }, { ADMIN_USER_IDS: '@robin' }])('rejects %o', (bad) => {
     expect(() => loadConfig({ ...env, ...bad })).toThrow(Object.keys(bad)[0]);
   });
 });
@@ -146,10 +147,10 @@ describe('games', () => {
     old.updateLink(A, { lastRequested: 'Playing Smash' });
     old.close();
     const db = new DatabaseSync(path);
-    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; ALTER TABLE links DROP COLUMN show_playing; ALTER TABLE links DROP COLUMN show_history; ALTER TABLE links DROP COLUMN bio; ALTER TABLE links DROP COLUMN is_public; ALTER TABLE links DROP COLUMN default_emoji; ALTER TABLE links DROP COLUMN default_emoji_rejected; ALTER TABLE links DROP COLUMN wording; ALTER TABLE links DROP COLUMN last_tried; DROP TABLE play_sessions; DROP TABLE game_totals; DROP TABLE hidden_games; DROP TABLE games; DROP TABLE emojis');
+    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; ALTER TABLE links DROP COLUMN show_playing; ALTER TABLE links DROP COLUMN show_history; ALTER TABLE links DROP COLUMN bio; ALTER TABLE links DROP COLUMN is_public; ALTER TABLE links DROP COLUMN default_emoji; ALTER TABLE links DROP COLUMN default_emoji_rejected; ALTER TABLE links DROP COLUMN wording; ALTER TABLE links DROP COLUMN last_tried; ALTER TABLE links DROP COLUMN last_status_at; DROP TABLE play_sessions; DROP TABLE game_totals; DROP TABLE hidden_games; DROP TABLE games; DROP TABLE emojis');
     db.close();
     const store = openStore(path, cipher);
-    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null });
+    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, lastStatusAt: null });
     store.updateLink(A, { defaultEmoji: ':a:', defaultEmojiRejected: true, wording: 'at {game}' });
     expect(store.getLink(A)).toMatchObject({ defaultEmoji: ':a:', defaultEmojiRejected: true, wording: 'at {game}' });
     expect(store.getHistory(A, 'owner').sessions).toEqual([]);

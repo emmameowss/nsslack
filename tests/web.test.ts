@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiKeyInfo, EmojiChoice, HistoryData, Link, LookupResult, Person, PlaySession, SlackStatus } from '../src/types.js';
+import type { ApiKeyInfo, EmojiChoice, Health, HistoryData, Link, LookupResult, Person, PlaySession, SlackStatus } from '../src/types.js';
 import { hashApiKey } from '../src/api.js';
 import { SlackMissingScope } from '../src/slack.js';
 import { createWeb } from '../src/web.js';
@@ -14,6 +14,7 @@ function setup() {
   const clock = { now: NOW };
   const store = {
     getLink: vi.fn((k: { userId: string }) => db.get(k.userId) ?? null),
+    listLinks: vi.fn(() => [...db.values()]),
     saveSignIn: vi.fn((k: typeof KEY) => {
       if (!db.has(k.userId)) db.set(k.userId, link());
     }),
@@ -47,16 +48,16 @@ function setup() {
     cancel: vi.fn(async () => {}),
     pause: vi.fn(async () => {}),
     resume: vi.fn(async () => {}),
-    disconnect: vi.fn(async () => true),
+    disconnect: vi.fn(async (_key: { teamId: string; userId: string }) => true),
   };
-  const health = { lastSuccessAt: NOW as number | null };
-  const config = { baseUrl: BASE, sessionSecret: 'test-secret', slackTeamId: 'T1', sourceUrl: 'https://example.com/src' };
-  const app = createWeb({ config, store, slack, nintendo, links, worker: { health: () => health }, now: () => clock.now });
+  const health: Health = { lastSuccessAt: NOW, nintendoError: null, retryAt: null, slackPausedUntil: null, failedUpdates: 0 };
+  const config = { baseUrl: BASE, sessionSecret: 'test-secret', slackTeamId: 'T1', sourceUrl: 'https://example.com/src', adminUserIds: ['U1'] };
+  const app = createWeb({ config, store, slack, nintendo, links, worker: { health: () => health }, lastBackupAt: () => clock.now - 3_600_000, now: () => clock.now });
   return { app, clock, db, store, slack, nintendo, links, health };
 }
 
 function link(patch: Partial<Link> = {}): Link {
-  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, slackName: null, slackAvatarUrl: null, lastExpiresAt: null, ...patch };
+  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, lastStatusAt: null, slackName: null, slackAvatarUrl: null, lastExpiresAt: null, ...patch };
 }
 
 const cookieOf = (res: Response) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
@@ -953,5 +954,73 @@ describe('emoji picker', () => {
     t.clock.now += 2 * 3_600_000;
     t.slack.listEmojis.mockRejectedValueOnce(new Error('down'));
     expect(await ask(cookie, 'q=blob')).toEqual({ emojis: [blobcat], complete: true, needsSignIn: false });
+  });
+});
+
+describe('admin', () => {
+  const secrets = { lastRequested: 'Playing Secret Game', lastGameId: 'g1', lastExpiresAt: NOW + 1000, savedText: 'At the dentist', slackToken: 'xoxp-kim' } as const;
+  const kim = (patch: Partial<Link> = {}) => t.db.set('U2', link({ userId: 'U2', state: 'connected', slackName: '<b>Kim', lastStatusAt: NOW - 7_200_000, ...secrets, ...patch }));
+  const asKim = async () => {
+    t.slack.exchangeCode.mockResolvedValue({ teamId: 'T1', userId: 'U2', token: 'x' });
+    const cookie = cookieOf(await signIn());
+    kim();
+    return cookie;
+  };
+
+  it('looks missing to everyone else', async () => {
+    const cookie = await asKim();
+    for (const who of ['', cookie]) {
+      for (const res of [await get(who, '/admin'), await post(who, '/admin/disconnect', { user: 'U1' })]) {
+        expect(res.status).toBe(404);
+        expect(await res.text()).toContain('page not found');
+      }
+    }
+    expect(t.links.disconnect).not.toHaveBeenCalled();
+    expect(await (await get(cookie, '/games')).text()).not.toContain('/admin');
+  });
+  it('shows health and people, but nothing private', async () => {
+    const cookie = cookieOf(await signIn({ state: 'paused', slackName: 'Robin' }));
+    kim();
+    const body = await (await get(cookie, '/admin')).text();
+    for (const part of ['everything is working', '2 in total: 1 connected, 1 paused', '&lt;b&gt;Kim', 'status updated 2 hours ago', 'update until they resume', '1 hour ago']) {
+      expect(body).toContain(part);
+    }
+    for (const secret of ['Secret Game', 'Smash', 'dentist', 'xoxp']) expect(body).not.toContain(secret);
+    expect(await (await get(cookie, '/games')).text()).toContain('href="/admin"');
+  });
+  it('says what is wrong', async () => {
+    const cookie = cookieOf(await signIn());
+    Object.assign(t.health, { nintendoError: 'TimeoutError', retryAt: NOW + 240_000, slackPausedUntil: NOW + 30_000 });
+    const body = await (await get(cookie, '/admin')).text();
+    expect(body).not.toContain('everything is working');
+    for (const part of ['trying again in 4 minutes (TimeoutError)', 'limiting us for another 30 seconds']) expect(body).toContain(part);
+  });
+  it('finds someone by name', async () => {
+    const cookie = cookieOf(await signIn({ slackName: 'Robin' }));
+    kim();
+    const body = await (await get(cookie, '/admin?q=KIM')).text();
+    expect(body).toContain('value="U2"');
+    expect(body).not.toContain('value="U1"');
+    expect(await (await get(cookie, '/admin?q=zed')).text()).toContain('nobody called');
+  });
+  it.each([[true, 'disconnected'], [false, 'stuck']])('disconnects someone (cleared: %s)', async (cleared, notice) => {
+    const cookie = cookieOf(await signIn());
+    kim();
+    t.links.disconnect.mockResolvedValue(cleared);
+    const res = await post(cookie, '/admin/disconnect', { user: 'U2' });
+    expect(t.links.disconnect.mock.calls).toEqual([[{ teamId: 'T1', userId: 'U2' }]]);
+    expect(res.headers.get('location')).toBe(`/admin?notice=${notice}`);
+  });
+  it('needs the request to come from this site', async () => {
+    const cookie = cookieOf(await signIn());
+    kim();
+    expect((await post(cookie, '/admin/disconnect', { user: 'U2' }, 'https://evil.example')).status).toBe(403);
+    expect(t.links.disconnect).not.toHaveBeenCalled();
+  });
+  it('handles someone already gone, and disconnecting yourself', async () => {
+    const cookie = cookieOf(await signIn());
+    expect((await post(cookie, '/admin/disconnect', { user: 'U9' })).headers.get('location')).toBe('/admin?notice=gone');
+    expect(t.links.disconnect).not.toHaveBeenCalled();
+    expect((await post(cookie, '/admin/disconnect', { user: 'U1' })).headers.get('location')).toBe('/?notice=disconnected');
   });
 });

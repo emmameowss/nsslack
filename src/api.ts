@@ -42,7 +42,7 @@ export function accountJson(link: Link, store: ApiStore, { now, baseUrl }: { now
       waitingSince: iso(link.waitingSince),
     },
     profile: { bio: link.bio, showPlaying: link.showPlaying, showHistory: link.showHistory, isPublic: link.isPublic },
-    status: { wording: link.wording, defaultEmoji: link.defaultEmoji, defaultEmojiRejected: link.defaultEmojiRejected },
+    status: { wording: link.wording, defaultEmoji: link.defaultEmoji, defaultEmojiRejected: link.defaultEmojiRejected, changedAt: iso(link.lastStatusAt) },
     playing: playing && gameOf(playing, baseUrl),
     gameSettings: [...new Set([...emojis.keys(), ...hidden])].map((id) => ({
       game: gameOf(store.getGame(id) ?? { id, name: '', hasIcon: false }, baseUrl),

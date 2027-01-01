@@ -71,7 +71,7 @@ export function createLinks({ store, slack, nintendo, lock, now }: LinksDeps): L
       if (saved && (saved.expiresAt ?? Infinity) > now()) await slack.restoreStatus(link.slackToken, saved);
       else if (!isEmpty(current)) await slack.clearStatus(link.slackToken);
     }
-    store.updateLink(link, NO_STATUS);
+    store.updateLink(link, { ...NO_STATUS, lastStatusAt: now() });
   }
 
   const attempt = async (work: () => Promise<void>) => {

@@ -28,6 +28,7 @@ const COLUMNS = {
   slackAvatarUrl: 'slack_avatar_url',
   lastText: 'last_text',
   lastEmoji: 'last_emoji',
+  lastStatusAt: 'last_status_at',
   lastExpiresAt: 'last_expires_at',
   savedText: 'saved_text',
   savedEmoji: 'saved_emoji',
@@ -77,6 +78,7 @@ export function openStore(path: string, cipher: Cipher): Store {
       slack_avatar_url TEXT,
       last_text TEXT,
       last_emoji TEXT,
+      last_status_at INTEGER,
       last_expires_at INTEGER,
       saved_text TEXT,
       saved_emoji TEXT,
@@ -141,7 +143,7 @@ export function openStore(path: string, cipher: Cipher): Store {
     'last_requested_emoji TEXT', 'last_emoji_url TEXT', 'last_game_id TEXT',
     'show_playing INTEGER NOT NULL DEFAULT 0', 'slack_name TEXT', 'slack_avatar_url TEXT',
     'show_history INTEGER NOT NULL DEFAULT 0', 'bio TEXT', 'is_public INTEGER NOT NULL DEFAULT 0',
-    'default_emoji TEXT', 'default_emoji_rejected INTEGER NOT NULL DEFAULT 0', 'wording TEXT', 'last_tried TEXT',
+    'default_emoji TEXT', 'default_emoji_rejected INTEGER NOT NULL DEFAULT 0', 'wording TEXT', 'last_tried TEXT', 'last_status_at INTEGER',
   ];
   for (const column of added) {
     if (!columns.includes(column.split(' ')[0]!)) db.exec(`ALTER TABLE links ADD COLUMN ${column}`);
@@ -184,6 +186,7 @@ export function openStore(path: string, cipher: Cipher): Store {
     slackAvatarUrl: row.slack_avatar_url as string | null,
     lastText: row.last_text as string | null,
     lastEmoji: row.last_emoji as string | null,
+    lastStatusAt: row.last_status_at as number | null,
     lastExpiresAt: row.last_expires_at as number | null,
     savedText: row.saved_text as string | null,
     savedEmoji: row.saved_emoji as string | null,

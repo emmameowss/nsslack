@@ -43,6 +43,8 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
   let slackPausedUntil = 0;
   let offline = 0;
   let reason = '';
+  let failing = 0;
+  let failedUpdates = 0;
   const accepting = new Set<string>();
   /** When we last recorded each person's play. */
   const checkedAt = new Map<string, number>();
@@ -107,7 +109,7 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     if (used !== EMOJI && !emojiUrl) emojiUrl = (await slack.getStatus(link.slackToken).catch(() => null))?.emojiUrl;
     store.updateLink(link, {
       lastRequested: plan.text, lastRequestedEmoji: used, lastEmojiUrl: emojiUrl ?? null,
-      lastGameId: presence.playing ? presence.gameId : null, lastText: stored.text, lastEmoji: stored.emoji, lastExpiresAt: expiresAt,
+      lastGameId: presence.playing ? presence.gameId : null, lastText: stored.text, lastEmoji: stored.emoji, lastExpiresAt: expiresAt, lastStatusAt: now(),
     });
   }
 
@@ -174,6 +176,7 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
         store.deleteLink(link);
         if (link.nsaId) await nintendo.removeFriend(link.nsaId).catch((e) => log('Unfriend failed', e));
       } else {
+        failing++;
         if (isOffline(err)) offline++;
         log('Status update failed', err);
       }
@@ -256,6 +259,15 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
   }
 
   async function tick() {
+    failing = 0;
+    try {
+      await check();
+    } finally {
+      failedUpdates = failing;
+    }
+  }
+
+  async function check() {
     const start = now();
     offline = 0;
     if (failingSince !== null && !alerted && start - failingSince >= ALERT_AFTER) {
@@ -291,5 +303,14 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     await handleWaiting(friends).catch((err) => log('Friend requests failed', err));
   }
 
-  return { tick, checkRequests, health: () => ({ lastSuccessAt }) };
+  return {
+    tick,
+    checkRequests,
+    health: () => ({
+      lastSuccessAt, failedUpdates,
+      nintendoError: failingSince === null ? null : reason,
+      retryAt: failingSince === null ? null : retryAt,
+      slackPausedUntil: slackPausedUntil > now() ? slackPausedUntil : null,
+    }),
+  };
 }

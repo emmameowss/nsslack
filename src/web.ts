@@ -4,6 +4,7 @@ import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { html } from 'hono/html';
 import { secureHeaders } from 'hono/secure-headers';
+import { adminNameOf, adminNotices, adminPage } from './admin-page.js';
 import { accountJson, createApiKey, hashApiKey, historyJson } from './api.js';
 import { apiPage } from './api-page.js';
 import { assets } from './assets.js';
@@ -32,20 +33,23 @@ const UNHEALTHY_AFTER = 20 * MINUTE;
 const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax', prefix: 'host' } as const;
 
 export interface WebDeps {
-  config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
-  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'getGame' | 'getHistory' | 'listPeople' | 'setApiKey' | 'deleteApiKey' | 'getApiKey' | 'markApiKeyUsed' | 'getLinkByApiKey'>;
+  config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl' | 'adminUserIds'>;
+  store: Pick<Store, 'getLink' | 'listLinks' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'getGame' | 'getHistory' | 'listPeople' | 'setApiKey' | 'deleteApiKey' | 'getApiKey' | 'markApiKeyUsed' | 'getLinkByApiKey'>;
   slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke' | 'getStatus' | 'listEmojis'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
   worker: Pick<Worker, 'health'>;
+  lastBackupAt: () => number | null;
   now?: () => number;
 }
 
-export function createWeb({ config, store, slack, nintendo, links, worker, now = Date.now }: WebDeps): Hono {
+export function createWeb({ config, store, slack, nintendo, links, worker, lastBackupAt, now = Date.now }: WebDeps): Hono {
   const app = new Hono();
   const origin = new URL(config.baseUrl).origin;
   const allowLookup = createLimit(MAX_LOOKUPS, LOOKUP_WINDOW, now);
   const allowApiCall = createLimit(MAX_API_CALLS, MINUTE, now);
+  const startedAt = now();
+  const isAdmin = ({ teamId, userId }: UserKey) => teamId === config.slackTeamId && config.adminUserIds.includes(userId);
   const emojiList = createEmojis(slack, now);
   let botCode: string | null = null;
 
@@ -53,7 +57,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     c: Context, title: string, content: Html,
     { status = 200, user = null, ...o }: Partial<Pick<LayoutOptions, 'user' | 'page' | 'width' | 'refresh'>>
       & { status?: 200 | 400 | 403 | 404 | 422 | 429 | 500 | 502 | 503 } = {},
-  ) => c.html(layout({ title, sourceUrl: config.sourceUrl, user, ...o }, content), status);
+  ) => c.html(layout({ title, sourceUrl: config.sourceUrl, user, isAdmin: user !== null && isAdmin(user), ...o }, content), status);
 
   const renderCode = (c: Context, user: Link, status: 422 | 429 | 503, error: Html, code?: string) =>
     render(c, 'friend code', codePage({ error, code }), { status, user });
@@ -460,6 +464,31 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const cleared = await links.disconnect(keyOf(link));
     deleteCookie(c, 'session', cookieOptions);
     return c.redirect(cleared ? '/?notice=disconnected' : '/?notice=stuck', 303);
+  });
+
+  // Everyone else gets the usual "not found".
+  app.get('/admin', async (c) => {
+    const link = await currentLink(c);
+    if (!link || !isAdmin(link)) return renderNotFound(c);
+    const people = store.listLinks().filter(({ teamId }) => teamId === config.slackTeamId)
+      .sort((a, b) => adminNameOf(a).localeCompare(adminNameOf(b)));
+    const notice = c.req.query('notice') ?? '';
+    return render(c, 'admin', adminPage({
+      health: worker.health(), lastBackupAt: lastBackupAt(), startedAt, people, now: now(),
+      q: (c.req.query('q') ?? '').trim().slice(0, 100), notice: Object.hasOwn(adminNotices, notice) ? adminNotices[notice] : undefined,
+    }), { user: link, page: 'admin', width: 'wide' });
+  });
+
+  app.post('/admin/disconnect', async (c) => {
+    const link = await currentLink(c);
+    if (!link || !isAdmin(link)) return renderNotFound(c);
+    const { user } = await c.req.parseBody();
+    const person = typeof user === 'string' ? store.getLink({ teamId: config.slackTeamId, userId: user }) : null;
+    if (!person) return c.redirect('/admin?notice=gone', 303);
+    const cleared = await links.disconnect(keyOf(person));
+    if (person.userId !== link.userId) return c.redirect(`/admin?notice=${cleared ? 'disconnected' : 'stuck'}`, 303);
+    deleteCookie(c, 'session', cookieOptions);
+    return c.redirect(`/?notice=${cleared ? 'disconnected' : 'stuck'}`, 303);
   });
 
   app.post('/sign-out', (c) => {

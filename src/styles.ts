@@ -203,6 +203,14 @@ th + td, td + td, th + th { padding-left: 1rem; text-align: right; white-space: 
 .facts > * { padding-block: .5rem; border-top: 1px solid var(--line); }
 .facts dt { color: var(--quiet); }
 
+.trouble { color: var(--danger); font-weight: 600; }
+.checks { grid-template-columns: max-content 1fr; margin-top: .75rem; border-bottom: 1px solid var(--line); }
+.checks dt { padding-right: 2rem; }
+.member { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; gap: .25rem .75rem; }
+.member .state { grid-area: 2 / 2 / 3 / -1; }
+.member details { grid-area: 1 / 3; }
+.member details[open] { grid-area: 3 / 1 / 4 / -1; padding-block: .25rem .5rem; }
+
 .find { display: flex; gap: .5rem; flex: 0 1 22rem; }
 .game { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) 5rem; gap: .5rem .75rem; align-items: center; padding-block: .5rem; border-top: 1px solid var(--line); }
 .game > label { font-weight: 400; }
@@ -256,7 +264,12 @@ th + td, td + td, th + th { padding-left: 1rem; text-align: right; white-space: 
   .menu summary > span, .menu summary > svg { display: none; }
   .week { font-size: .8125rem; }
 }
+@media (max-width: 22rem) { .top, .top nav { gap: .375rem; } .top nav { font-size: .8125rem; } .brand { font-size: 1rem; } }
 @media (min-width: 36rem) {
+  .member { grid-template-columns: 2rem minmax(0, 1fr) 16rem 7rem; }
+  .member .state { grid-area: 1 / 3; }
+  .member details { grid-area: 1 / 4; }
+  .member details[open] { grid-area: 2 / 1 / 3 / -1; }
   .pair, .defaults { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .game { grid-template-columns: 2.25rem minmax(0, 1fr) 14rem 5rem; }
   .game .set { grid-column: 3; grid-row: 1; }

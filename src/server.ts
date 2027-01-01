@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -23,15 +23,24 @@ interface Overrides {
   quickMs?: number;
 }
 
+const backupDir = (dbPath: string) => join(dirname(dbPath), 'backups');
+/** Oldest first. */
+const listBackups = (dir: string) => existsSync(dir) ? readdirSync(dir).filter((name) => /^\d{4}-\d{2}-\d{2}\.sqlite$/.test(name)).sort() : [];
+
+function lastBackupAt(dbPath: string): number | null {
+  const dir = backupDir(dbPath);
+  const newest = listBackups(dir).at(-1);
+  return newest ? statSync(join(dir, newest)).mtimeMs : null;
+}
+
 async function backupDaily(store: Store, dbPath: string) {
-  const dir = join(dirname(dbPath), 'backups');
+  const dir = backupDir(dbPath);
   const target = join(dir, `${new Date().toISOString().slice(0, 10)}.sqlite`);
   if (existsSync(target)) return;
   mkdirSync(dir, { recursive: true });
   await store.backup(`${target}.tmp`);
   renameSync(`${target}.tmp`, target);
-  const old = readdirSync(dir).filter((name) => /^\d{4}-\d{2}-\d{2}\.sqlite$/.test(name)).sort().slice(0, -KEEP_BACKUPS);
-  for (const name of old) rmSync(join(dir, name));
+  for (const name of listBackups(dir).slice(0, -KEEP_BACKUPS)) rmSync(join(dir, name));
 }
 
 async function sendAlert(url: string | null, message: string) {
@@ -60,7 +69,8 @@ export async function startServer(config: Config, overrides: Overrides = {}) {
 
   const fetchIcons = createIconFetcher({ store, now });
 
-  const http = serve({ fetch: createWeb({ config, store, slack, nintendo, links, worker }).fetch, port: config.port });
+  const web = createWeb({ config, store, slack, nintendo, links, worker, lastBackupAt: () => lastBackupAt(config.dbPath) });
+  const http = serve({ fetch: web.fetch, port: config.port });
   await once(http, 'listening');
   const { port } = http.address() as AddressInfo;
   console.log(`Listening on port ${port}`);

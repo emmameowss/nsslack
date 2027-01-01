@@ -19,7 +19,9 @@ export interface LayoutOptions {
   sourceUrl: string;
   /** Null if they're signed out. */
   user: Link | null;
-  page?: (typeof NAV)[number];
+  page?: (typeof NAV)[number] | 'admin';
+  /** Adds the link to /admin. */
+  isAdmin?: boolean;
   width?: 'form' | 'home' | 'wide';
   refresh?: boolean;
 }
@@ -59,7 +61,7 @@ export function layout(o: LayoutOptions, content: Html): Html {
   <header class="top">
     <a class="brand" href="/">nsslack</a>
     ${o.user
-      ? html`<nav aria-label="pages">${NAV.map((page) =>
+      ? html`<nav aria-label="pages">${[...NAV, ...(o.isAdmin ? ['admin'] as const : [])].map((page) =>
           html`<a href="/${page}" ${page === o.page ? html`aria-current="page"` : ''}>${page}</a>`)}</nav>
         ${userMenu(o.user)}`
       : ''}

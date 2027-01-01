@@ -20,6 +20,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const port = Number(env.PORT || 3000);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT must be a port number');
 
+  const adminUserIds = (env.ADMIN_USER_IDS ?? '').split(/[\s,]+/).filter(Boolean);
+  if (adminUserIds.some((id) => !/^[UW][A-Z0-9]+$/.test(id))) throw new Error('ADMIN_USER_IDS must be Slack member IDs, like U012ABCDEF');
+
   return {
     baseUrl: baseUrl.origin,
     port,
@@ -32,5 +35,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     nxapiClientId: get('NXAPI_AUTH_CLIENT_ID'),
     alertWebhookUrl: env.ALERT_WEBHOOK_URL || null,
     sourceUrl: get('SOURCE_URL'),
+    adminUserIds,
   };
 }
