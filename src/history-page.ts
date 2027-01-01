@@ -1,6 +1,6 @@
 import { html } from 'hono/html';
 import { assetUrl } from './assets.js';
-import { formatDuration, type HistoryView, type SessionView, type Zone } from './history.js';
+import { formatDuration, groupByGame, type HistoryView, type SessionView, type Zone } from './history.js';
 import { art, profileUrl, type Html } from './pages.js';
 
 /** Saves the viewer's time zone. */
@@ -58,6 +58,28 @@ function dayStack(games: HistoryView['days'][number]['games'], most: number): Ht
   return html`<svg viewBox="0 0 ${STACK_WIDTH} ${STACK_HEIGHT + 4}" aria-hidden="true">${blocks}<rect class="base" x="0" y="${STACK_HEIGHT + 2}" width="${STACK_WIDTH}" height="1"/></svg>`;
 }
 
+const DAY_MINUTES = 24 * 60;
+/** So a few minutes still show. */
+const MIN_BLOCK = 5;
+
+/** Midnight to midnight, with a block for each time they played. The times are in text below it. */
+function timeline(sessions: SessionView[], times: string[], zone: Zone): Html {
+  const minuteOf = (ms: number) => {
+    const [hours, minutes] = zone.timeOf(ms).split(':').map(Number);
+    return hours! * 60 + minutes!;
+  };
+  return html`<svg class="timeline" viewBox="0 0 ${DAY_MINUTES} 10" preserveAspectRatio="none" aria-hidden="true">
+      <rect class="track" width="${DAY_MINUTES}" height="10"/>
+      ${[6, 12, 18].map((h) => html`<line x1="${h * 60}" x2="${h * 60}" y1="0" y2="10"/>`)}
+      ${sessions.map((s, i) => {
+        const from = minuteOf(s.startedAt);
+        const to = zone.dateOf(s.endedAt) === zone.dateOf(s.startedAt) ? minuteOf(s.endedAt) : DAY_MINUTES;
+        const width = Math.max(MIN_BLOCK, to - from);
+        return html`<rect class="block" x="${Math.min(from, DAY_MINUTES - width)}" width="${width}" height="10"><title>${times[i]}</title></rect>`;
+      })}
+    </svg>`;
+}
+
 export function historyPage({ view, zone, zoneKnown, basePath, now, owner, userId }: HistoryPageOptions): Html {
   const { days, games, trends, game } = view;
   const url = (o: { week?: string | null; game?: string | null }) => {
@@ -73,13 +95,21 @@ export function historyPage({ view, zone, zoneKnown, basePath, now, owner, userI
   const listed = days.filter((day) => day.sessions.length).reverse();
   const today = zone.dateOf(now);
 
-  const session = (s: SessionView) => html`
-    <li class="row">
-      ${art(s.game)}
-      <div class="what"><a class="plain" href="${url({ week, game: s.game.id })}">${s.game.name}</a>
-        <p class="small quiet">${s.approximate ? '~' : ''}${zone.timeOf(s.startedAt)} to ${s.running ? 'now' : zone.timeOf(s.endedAt)}</p></div>
-      <span class="nowrap">${formatDuration(s.endedAt - s.startedAt)}</span>
-    </li>`;
+  const gameRow = (newestFirst: SessionView[]) => {
+    const sessions = newestFirst.toReversed();
+    const { game } = sessions[0]!;
+    const times = sessions.map((s) => `${s.approximate ? '~' : ''}${zone.timeOf(s.startedAt)} to ${s.running ? 'now' : zone.timeOf(s.endedAt)}`);
+    return html`
+      <li class="played">
+        ${art(game)}
+        <div><a class="plain" href="${url({ week, game: game.id })}"><b>${game.name}</b></a>
+          <p class="quiet">${formatDuration(sessions.reduce((sum, s) => sum + s.endedAt - s.startedAt, 0))}</p></div>
+        <div class="when">
+          ${timeline(sessions, times, zone)}
+          <p class="small quiet">${times.map((time, i) => html`<span class="nowrap">${time}${i < times.length - 1 ? ',' : ''}</span> `)}</p>
+        </div>
+      </li>`;
+  };
 
   const title = game ? game.game.name : heading;
   const choose = owner ? '' : html`<p class="part"><a href="${profileUrl(userId)}">choose what you share</a></p>`;
@@ -103,16 +133,17 @@ export function historyPage({ view, zone, zoneKnown, basePath, now, owner, userI
           : ''}<a href="${url({ week })}">${owner ? html`see all of ${owner}'s games` : 'see all games'}</a></p>`
       : ''}
     <p><b>${view.total ? formatDuration(view.total) : 'no time'}</b> ${view.isCurrent ? 'this week' : 'that week'}${view.change === null ? '' : `, ${changeText(view)}`}</p>
+    <div class="split">
+      <div>
     <ul class="week part">${days.map((day) => html`
       <li>${dayStack(day.games, most)}<span class="${day.date === today ? '' : 'quiet'}">${day.date === today ? 'today' : weekday(day.date)}</span>
         <span>${day.total ? formatDuration(day.total) : day.date > today ? '' : 'none'}</span></li>`)}</ul>
     ${zoneKnown ? '' : html`<p class="small quiet part">times are in utc</p>`}
-    <div class="split">
-      <div>
         ${listed.length
           ? listed.map((day) => html`<section class="part">
-              <h2>${dayName(day.date, today)}</h2>
-              <ul class="rows">${day.sessions.map(session)}</ul></section>`)
+              <div class="day"><h2>${dayName(day.date, today)}</h2>
+                <div class="hours" aria-hidden="true">${[0, 6, 12, 18].map((h) => html`<span>${hour(h)}</span>`)}</div></div>
+              <ul class="rows">${[...groupByGame(day.sessions).values()].map(gameRow)}</ul></section>`)
           : html`<p class="part quiet">nothing played ${view.isCurrent ? 'this' : 'that'} week</p>`}
         ${listed.some((day) => day.sessions.some((s) => s.approximate))
           ? html`<p class="small quiet part">~ means nsslack lost track for a while, so the time is a best guess</p>`

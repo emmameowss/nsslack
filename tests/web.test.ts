@@ -533,6 +533,21 @@ describe('history', () => {
     for (const part of ['Smash &lt;3', '15:30 to 16:59', '1h 29m', 'today']) expect(text).toContain(part);
     expect(t.store.getHistory).toHaveBeenCalledWith(KEY, 'owner');
   });
+  it('shows a game once a day, with each time it was played', async () => {
+    const one = played().sessions[0]!;
+    const at = (id: number, minutesAgo: number) => ({ ...one, id, startedAt: NOW - minutesAgo * 60_000, endedAt: NOW - (minutesAgo - 10) * 60_000, lastSeenAt: NOW - (minutesAgo - 10) * 60_000 });
+    t.store.getHistory.mockReturnValue({ ...played(), sessions: [at(1, 90), at(2, 60)] });
+    const text = await (await page()).text();
+    expect(text.match(/class="played"/g)).toHaveLength(1);
+    expect(text.match(/class="block"/g)).toHaveLength(2);
+    expect(text).toContain('20m');
+    // In the same order as the timeline.
+    expect(text.indexOf('06:30 to 06:40')).toBeLessThan(text.indexOf('07:00 to 07:10'));
+  });
+  it('stops a block at midnight', async () => {
+    t.store.getHistory.mockReturnValue(played({ startedAt: NOW - 9 * 3_600_000, endedAt: NOW - 7 * 3_600_000, lastSeenAt: NOW - 7 * 3_600_000 }));
+    expect(await (await page()).text()).toContain('x="1380" width="60"');
+  });
   it.each(['', 'Mars/Base'])('falls back to UTC for "%s"', async (zone) => {
     t.store.getHistory.mockReturnValue(played());
     const text = await (await page('/history', zone)).text();

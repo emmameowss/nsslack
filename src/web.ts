@@ -171,7 +171,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const game = status && link.lastGameId ? store.getGame(link.lastGameId) : null;
     const current = game ?? (status ? { id: '', name: titleOf(status), hasIcon: false } : null);
     const games = collection(store.getHistory(keyOf(link), 'others'), current, now());
-    return render(c, 'home', homePage(link, games, now()), { user: link, width: 'full' });
+    return render(c, 'home', homePage(link, games, now()), { user: link, width: 'home' });
   });
 
   app.get('/slack/start', async (c) => {

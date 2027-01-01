@@ -57,7 +57,7 @@ const check = (name: string, checked: boolean, label: string, hint: string) => h
   </div>`;
 
 const settingsForm = ({ bio, showPlaying, showHistory, isPublic, tooLong }: NonNullable<ProfilePageOptions['settings']>) => html`
-  <form class="part stack" method="post" action="/profile">
+  <form class="part stack sharing" method="post" action="/profile">
     <h2>what you share</h2>
     <div>
       <label for="bio">bio</label>
@@ -74,21 +74,29 @@ const settingsForm = ({ bio, showPlaying, showHistory, isPublic, tooLong }: NonN
 export function profilePage({ name, avatarUrl, bio, playing, profile, today, historyUrl, settings }: ProfilePageOptions): Html {
   return html`
     ${settings?.saved ? note(html`saved`) : ''}
+    <div class="${profile ? 'columns' : ''}">
+    <div>
     <div class="person">
       ${face(name, avatarUrl, 'big')}
       <div><h1>${name}</h1>${bio ? html`<p>${bio}</p>` : ''}</div>
     </div>
     ${settings && !settings.isShared ? html`<p class="quiet">only you can see this page. share something below to let others see it</p>` : ''}
-    ${profile ? tiles(profile.mostPlayed.map((g) => g.game)) : ''}
     ${playing
       ? html`<div class="part" id="live" data-page="profile" data-every="10">${playing.game
           ? html`<p class="person">${art(playing.game)}<span>playing <b>${playing.game.name}</b> now</span></p>`
           : html`<p class="quiet">not playing anything right now</p>`}</div>
         <script src="${liveUrl}"></script>`
       : ''}
-    ${profile ? gameLists(profile, today) : ''}
-    ${historyUrl ? html`<p class="part"><a href="${historyUrl}">see full history</a></p>` : ''}
+    </div>
+    ${profile
+      ? html`<div class="theirs">
+          ${tiles(profile.mostPlayed.map((g) => g.game))}
+          ${gameLists(profile, today)}
+          ${historyUrl ? html`<p class="part"><a href="${historyUrl}">see full history</a></p>` : ''}
+        </div>`
+      : ''}
     ${settings ? settingsForm(settings) : ''}
+    </div>
     ${profile ? html`<script src="${zoneUrl}"></script>` : ''}`;
 }
 

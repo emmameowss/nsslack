@@ -30,17 +30,17 @@ a:hover { text-decoration-thickness: 2px; }
 .quiet { color: var(--quiet); }
 .small { font-size: .875rem; }
 .nowrap { white-space: nowrap; }
-.nowrap, .week, td, .facts dd, .input.code { font-variant-numeric: tabular-nums; }
+.row > .nowrap, .week, td, .input.code { font-variant-numeric: tabular-nums; }
 .step { margin-bottom: .5rem; color: var(--quiet); }
 .error { color: var(--danger); font-size: .875rem; }
 .stack > * + * { margin-top: 1rem; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.top, main, footer { width: 100%; max-width: 60rem; margin: 0 auto; padding-inline: 1rem; }
+.top, main, footer { width: 100%; padding-inline: 1rem; }
+main p { max-width: 45rem; }
+main .note { max-width: none; }
 main { flex: 1; padding-block: 1rem 3rem; }
-main.form { max-width: 32rem; }
-main.home { max-width: 40rem; }
-main.full, .top:has(+ .full), .full + footer { max-width: none; }
+main.form > * { max-width: 30rem; }
 footer { padding-block: 1.5rem; color: var(--quiet); font-size: .875rem; }
 footer a { color: inherit; }
 
@@ -109,27 +109,17 @@ ol li + li { margin-top: .25rem; }
 .n7 { grid-template: repeat(3, 1fr) / repeat(6, 1fr); aspect-ratio: 2; }
 .n3 > :first-child, .n5 > :first-child, .n6 > :first-child, .n7 > :nth-child(2) { grid-area: span 2 / span 2; }
 .n4 > :first-child, .n7 > :first-child { grid-area: span 3 / span 3; }
-/* Home: current game on the left, second beside it, the rest around that. Cropped to fit the window. */
-.full .tiles {
-  max-width: none; aspect-ratio: 4 / 3; min-height: 15rem; max-height: calc(100vh - 16rem);
-  grid-template: repeat(3, minmax(0, 1fr)) / repeat(6, minmax(0, 1fr));
-}
-.full .n1 > :first-child { grid-area: 1 / 1 / -1 / -1; }
-.full .n2 > *, .full .n3 > :first-child, .full .n5 > :first-child, .full .n7 > :first-child { grid-area: span 3 / span 3; }
-.full .n3 > :nth-child(2), .full .n5 > :nth-child(2) { grid-area: span 2 / span 3; }
-.full .n3 > :nth-child(3) { grid-area: span 1 / span 3; }
-.full .n5 > :nth-child(n + 3) { grid-area: auto; }
-/* An even number of small ones needs its own columns to keep them all the same size. */
-.full .n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.full .n6 { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-.full .n4 > :first-child { grid-area: span 3 / span 2; }
-.full .n4 > :nth-child(2) { grid-area: span 2 / span 2; }
-.full .n6 > :first-child { grid-area: span 3 / span 4; }
-.full .n6 > :nth-child(2) { grid-area: span 2 / span 4; }
-.full .n7 > :nth-child(2) { grid-area: span 2 / span 2; }
-.full .n7 > :nth-child(3) { grid-area: 3 / 4; }
-.full .n7 > :nth-child(4) { grid-area: 1 / 6; }
-.full .n7 > :nth-child(5) { grid-area: 2 / 6; }
+/* Home: current game on the left, second beside it, the rest around that. Always square, so no art is cut off. */
+.home .tiles { max-width: none; }
+.home .n1 { max-width: max(16rem, 100vh - 16rem); }
+.home .n3 { grid-template: 1fr / repeat(3, 1fr); aspect-ratio: 3; }
+.home .n4 { grid-template: repeat(2, 1fr) / repeat(5, 1fr); aspect-ratio: 5 / 2; }
+.home .n6 { grid-template: repeat(2, 1fr) / repeat(6, 1fr); aspect-ratio: 3; }
+.home .n3 > :first-child { grid-area: auto; }
+.home .n4 > :nth-child(-n + 2), .home .n6 > :nth-child(-n + 2) { grid-area: span 2 / span 2; }
+.home .n7 > :nth-child(3) { grid-area: 3 / 4; }
+.home .n7 > :nth-child(4) { grid-area: 1 / 6; }
+.home .n7 > :nth-child(5) { grid-area: 2 / 6; }
 .tile { position: relative; background: var(--blank); }
 .tile img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
 .tiles .label { display: block; position: absolute; inset: auto 0 0; padding: .375rem; background: none; font-size: .75rem; line-height: 1.25; }
@@ -141,7 +131,6 @@ ol li + li { margin-top: .25rem; }
 /* White text has to stay readable on any art. */
 .has-art .label { padding-top: 2rem; background: linear-gradient(transparent, rgb(0 0 0 / .62) 2rem, rgb(0 0 0 / .8)); color: #fff; }
 @media (min-width: 36rem) {
-  .full .tiles { aspect-ratio: 2; }
   .tiles .label { padding: 1rem; font-size: 1rem; }
   .tiles .tile:first-child .label h1, .tiles .tile:first-child .label b { font-size: 1.5rem; }
 }
@@ -173,13 +162,26 @@ ol li + li { margin-top: .25rem; }
 .part > h2 { margin-bottom: .5rem; }
 .part > .small { margin-top: .5rem; }
 .pair { display: grid; gap: 0 2rem; }
-.people { display: grid; border-bottom: 1px solid var(--line); }
+.theirs { margin-top: 1.25rem; }
+.sharing { max-width: 30rem; }
+.people { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); column-gap: 2.5rem; border-bottom: 1px solid var(--line); }
 
 .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .375rem; }
 .week li { display: flex; flex-direction: column; }
 .week svg { width: 100%; height: auto; margin-bottom: .5rem; }
 .week .bar { fill: var(--blank); stroke: var(--field); }
 .week .base { fill: var(--field); }
+.day, .played { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: .5rem 1rem; align-items: center; }
+.day { margin-bottom: .5rem; }
+.day h2, .day .hours, .played .when { grid-column: 1 / -1; }
+.hours { display: grid; grid-template-columns: repeat(4, 1fr); color: var(--quiet); font-size: .75rem; }
+.played { padding-block: .75rem; border-top: 1px solid var(--line); }
+.played .art { width: 3.5rem; height: 3.5rem; }
+.played .when p { max-width: none; margin-top: .375rem; }
+.timeline { width: 100%; height: 1.25rem; }
+.timeline .track { fill: var(--blank); }
+.timeline line { stroke: var(--field); vector-effect: non-scaling-stroke; }
+.timeline .block { fill: var(--text); }
 .weeks { display: flex; gap: 1.25rem; }
 table { width: 100%; border-collapse: collapse; font-size: .875rem; }
 th, td { padding: .5rem 0; border-top: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; }
@@ -200,6 +202,21 @@ th + td, td + td, th + th { padding-left: 1rem; text-align: right; white-space: 
 .savebar { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 1rem; margin-top: 1rem; padding-block: .75rem; background: var(--page); border-top: 1px solid var(--field); }
 
 @media (max-width: 35.99rem) {
+  /* Home: the current game across the top, the rest in rows under it. */
+  .home .n3 { grid-template: repeat(3, 1fr) / repeat(2, 1fr); aspect-ratio: 2 / 3; }
+  .home .n4 { grid-template: repeat(4, 1fr) / repeat(3, 1fr); aspect-ratio: 3 / 4; }
+  .home .n5 { grid-template: repeat(5, 1fr) / repeat(4, 1fr); aspect-ratio: 4 / 5; }
+  .home .n6 { grid-template: repeat(6, 1fr) / repeat(4, 1fr); aspect-ratio: 2 / 3; }
+  .home .n7 { grid-template: repeat(5, 1fr) / repeat(3, 1fr); aspect-ratio: 3 / 5; }
+  .home .n4 > :nth-child(n), .home .n7 > :nth-child(n) { grid-area: auto; }
+  .home .n3 > :first-child { grid-area: span 2 / span 2; }
+  .home .n4 > :first-child, .home .n7 > :first-child { grid-area: span 3 / span 3; }
+  .home .n5 > :first-child, .home .n6 > :first-child { grid-area: span 4 / span 4; }
+  .tiles .tile:nth-child(2) .label b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .tiles .has-art:nth-child(n + 2) .label { padding-top: 1rem; background: linear-gradient(transparent, rgb(0 0 0 / .62) 1rem, rgb(0 0 0 / .8)); }
+  .tiles .tile:first-child .label h1, .tiles .tile:first-child .label b { font-size: 1.5rem; }
+  .tiles .tile:first-child .label { padding: 2rem .75rem .75rem; font-size: .875rem; }
+  .home .n2 .tile:first-child .label h1, .home .n2 .tile:first-child .label b { font-size: 1rem; }
   .tiles > span:not(:first-child) { padding: .25rem; font-size: .6875rem; }
   .top { gap: .625rem; }
   .top nav { gap: .625rem; font-size: .9375rem; }
@@ -213,10 +230,22 @@ th + td, td + td, th + th { padding-left: 1rem; text-align: right; white-space: 
 }
 @media (min-width: 52rem) {
   main { padding-block: 1.5rem 4rem; }
-  .hero { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 3rem; padding-block: 3rem; }
-  .people { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2.5rem; }
-  .split { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 0 3rem; align-items: start; }
+  .hero { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3rem; padding-block: 2rem; }
+  .hero h1 { font-size: clamp(2.125rem, 4vw, 4rem); }
+  .columns { display: grid; grid-template: auto 1fr / 24rem minmax(0, 1fr); gap: 0 3rem; align-items: start; }
+  .columns .theirs { grid-area: 1 / 2 / 3 / 3; margin-top: 0; }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 0 3rem; align-items: start; }
   .week { gap: 1rem; }
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3rem; }
+  .steps li { margin: 0; }
+}
+@media (min-width: 64rem) {
+  .day, .played { grid-template-columns: 3.5rem 14rem minmax(0, 1fr); }
+  .day h2 { grid-column: 1 / 3; }
+  .day .hours, .played .when { grid-column: 3; }
+}
+@media (min-width: 80rem) {
+  .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(36rem, 1fr)); column-gap: 3rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .changed .tiles > :first-child { animation: grow .35s ease-out; transform-origin: top right; position: relative; z-index: 1; }

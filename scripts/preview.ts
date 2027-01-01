@@ -80,7 +80,13 @@ const sample = (salt: number): HistoryData => ({
     const startedAt = day === 0 ? Date.now() - length : new Date().setHours(0, 0, 0, 0) - day * 24 * HOUR + (17 + (day % 7)) * HOUR;
     const lastSeenAt = startedAt + length;
     return { id, game, gameId: game.id, startedAt, lastSeenAt, endedAt: day === 0 ? null : lastSeenAt, approximate: day === 2, final: false };
-  }),
+  }).concat([[2, 8], [10, 25], [14, 12], [14.8, 4], [17, 41], [21, 9]].map(([hour, minutes], i) => {
+    // Yesterday: lots of short ones.
+    const game = games[i % 3 ? 1 : 2]!;
+    const startedAt = new Date().setHours(0, 0, 0, 0) - 24 * HOUR + hour! * HOUR;
+    const lastSeenAt = startedAt + minutes! * 60_000;
+    return { id: 100 + i, game, gameId: game.id, startedAt, lastSeenAt, endedAt: lastSeenAt, approximate: false, final: false };
+  })).sort((a, b) => a.startedAt - b.startedAt),
   totals: new Map([84, 61, 20, 14, 12, 9].map((hours, i) =>
     [`g${[1, 2, 4, 0, 5, 3][i]}`, { minutes: hours * 60, firstPlayedAt: Date.parse('2025-06-05') }])),
 });

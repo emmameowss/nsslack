@@ -20,7 +20,7 @@ export interface LayoutOptions {
   /** Null if they're signed out. */
   user: Link | null;
   page?: (typeof NAV)[number];
-  width?: 'form' | 'home' | 'wide' | 'full';
+  width?: 'form' | 'home' | 'wide';
   refresh?: boolean;
 }
 
@@ -115,7 +115,7 @@ export function signedOutPage(notice?: Html): Html {
     </div>
     <div class="part">
       <h2>how to set it up</h2>
-      <ol>
+      <ol class="steps">
         <li>sign in with slack</li>
         <li>put in your switch friend code</li>
         <li>add the bot as a friend on your switch</li>
@@ -312,7 +312,7 @@ export function gamesPage({ games, q, show, hasMore, saved, unsaved }: GamesView
         <form class="part" id="games" method="post" action="/games" ${unsaved ? 'data-unsaved' : ''}>
           <input type="hidden" name="q" value="${q}">
           <input type="hidden" name="show" value="${show}">
-          <ul class="rows">${games.map(gameRow)}</ul>
+          <ul class="rows games">${games.map(gameRow)}</ul>
           ${hasMore ? html`<a class="btn second more" id="more" href="${gamesUrl(q, show + PAGE_SIZE)}">show more</a>` : ''}
           <div class="savebar" id="savebar"><button class="btn">save changes</button></div>
         </form>
