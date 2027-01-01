@@ -31,6 +31,8 @@ export interface Link extends UserKey {
   lastRequestedEmoji: string | null;
   lastEmojiUrl: string | null;
   lastGameId: string | null;
+  /** Status text we last sent, even if Slack's reply got lost. */
+  lastTried: string | null;
   /** They chose to be on the playing page. */
   showPlaying: boolean;
   /** They let others see their history. */
@@ -39,6 +41,12 @@ export interface Link extends UserKey {
   bio: string | null;
   /** Their profile opens without signing in, if they share anything. */
   isPublic: boolean;
+  /** For games without their own. Null means the controller. */
+  defaultEmoji: string | null;
+  /** Slack doesn't have it. */
+  defaultEmojiRejected: boolean;
+  /** Status text with {game} in it. Null means the usual one. */
+  wording: string | null;
   /** Others only see these if they share something. */
   slackName: string | null;
   slackAvatarUrl: string | null;
@@ -174,6 +182,8 @@ export interface SlackApi {
   restoreStatus(token: string, status: SlackStatus): Promise<void>;
   clearStatus(token: string): Promise<void>;
   revoke(token: string): Promise<void>;
+  /** Custom ones only. Each name has a URL, or `alias:` and another name. */
+  listEmojis(token: string): Promise<Map<string, string>>;
 }
 
 export type Presence =

@@ -210,6 +210,21 @@ th + td, td + td, th + th { padding-left: 1rem; text-align: right; white-space: 
 .game .hide { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; font-weight: 400; grid-column: -2 / -1; grid-row: 1; white-space: nowrap; }
 .game:has(:checked) > .art { opacity: .4; }
 .game:has(:checked) > label:first-of-type { color: var(--quiet); }
+.pick { position: relative; }
+.pick .input { padding-right: 2.75rem; }
+.preview { position: absolute; top: 0; right: .75rem; height: 100%; display: grid; place-items: center; color: var(--danger); font-weight: 600; }
+.preview .emoji, .suggestions .emoji { display: grid; place-items: center; flex: none; width: 1.375rem; height: 1.375rem; color: var(--text); font-size: 1.125rem; line-height: 1; }
+.suggestions {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 3; width: 100%; padding-block: .25rem;
+  background: var(--page); border: 1px solid var(--field); border-radius: 6px;
+}
+.suggestions li { display: flex; align-items: center; gap: .625rem; padding: .375rem .75rem; line-height: 1.25; cursor: pointer; }
+.suggestions li:hover, .suggestions [aria-selected=true] { background: var(--blank); }
+.defaults { display: grid; gap: 1rem 2rem; margin-bottom: 1.5rem; }
+.defaults .input { margin-top: .375rem; }
+.defaults .pick { margin-top: .375rem; }
+.defaults .pick .input { margin-top: 0; }
+.defaults p { margin-top: .375rem; }
 .more { margin-top: 1rem; }
 .savebar { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 1rem; margin-top: 1rem; padding-block: .75rem; background: var(--page); border-top: 1px solid var(--field); }
 
@@ -242,7 +257,7 @@ th + td, td + td, th + th { padding-left: 1rem; text-align: right; white-space: 
   .week { font-size: .8125rem; }
 }
 @media (min-width: 36rem) {
-  .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pair, .defaults { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .game { grid-template-columns: 2.25rem minmax(0, 1fr) 14rem 5rem; }
   .game .set { grid-column: 3; grid-row: 1; }
 }

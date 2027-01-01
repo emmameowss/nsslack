@@ -1,7 +1,7 @@
 import { html } from 'hono/html';
 import { assetUrl, icon } from './assets.js';
 import type { Tile } from './profile.js';
-import { EMOJI, PREFIX } from './status.js';
+import { EMOJI, MAX_WORDING, PREFIX, WORDING } from './status.js';
 import type { Game, Link } from './types.js';
 
 export type Html = ReturnType<typeof html>;
@@ -179,7 +179,7 @@ export function waitingPage(botCode: string | null): Html {
 /** What Slack is showing for them, if we set it. */
 export const shownStatus = (link: Link, now: number) =>
   link.state !== 'paused' && link.lastRequested && (link.lastExpiresAt ?? 0) > now ? link.lastRequested : null;
-export const titleOf = (status: string) => status.slice(PREFIX.length);
+export const titleOf = (status: string) => status.startsWith(PREFIX) ? status.slice(PREFIX.length) : status;
 
 const HOUR = 60 * 60_000;
 /** Short enough for a small tile. Rounds down. */
@@ -265,22 +265,55 @@ export interface GameRow {
 export const emojiErrors = {
   invalid: html`use its slack name, like :mushroom:`,
   rejected: html`slack doesn't have that emoji, so it shows the controller`,
+  rejectedForDefault: html`slack doesn't have that emoji, so it shows your default`,
 };
 
-function gameRow({ id, name, hasIcon, hidden, emoji, error }: GameRow): Html {
+export const wordingError = html`put {game} in it once, and keep it under ${MAX_WORDING} characters`;
+
+/** games.js adds the suggestions and the picture. */
+const emojiField = (id: string, value: string, fallback: string, error?: Html) => html`
+        <div class="pick">
+          <input class="input" id="${id}" name="${id}" value="${value}" data-emoji
+            placeholder="${fallback}" maxlength="130" autocomplete="off" autocapitalize="none" spellcheck="false"
+            ${error ? html`aria-invalid="true" aria-describedby="error-${id}"` : ''}>
+          <span class="preview" aria-hidden="true"></span>
+        </div>
+        ${error ? html`<p class="error" id="error-${id}">${error}</p>` : ''}`;
+
+export interface GameSettings {
+  emoji: string;
+  emojiError?: Html;
+  wording: string;
+  wordingError?: Html;
+}
+
+const settingsFields = ({ emoji, emojiError, wording, wordingError: error }: GameSettings) => html`
+  <div class="defaults">
+    <div>
+      <label for="default">default emoji</label>
+      ${emojiField('default', emoji, EMOJI, emojiError)}
+      <p class="small quiet">for games without their own</p>
+    </div>
+    <div>
+      <label for="wording">status text</label>
+      <input class="input" id="wording" name="wording" value="${wording}" placeholder="${WORDING}" maxlength="${MAX_WORDING}" autocomplete="off"
+        aria-describedby="wording-hint${error ? ' error-wording' : ''}" ${error ? 'aria-invalid="true"' : ''}>
+      ${error ? html`<p class="error" id="error-wording">${error}</p>` : ''}
+      <p class="small quiet" id="wording-hint">{game} turns into the game's name, like "losing at {game}"</p>
+    </div>
+  </div>`;
+
+const gameRow = (fallback: string) => ({ id, name, hasIcon, hidden, emoji, error }: GameRow): Html => {
   return html`
     <li class="game">
       ${art({ id, hasIcon })}
       <label for="e-${id}">${name}</label>
       <div class="set">
-        <input class="input" id="e-${id}" name="e-${id}" value="${emoji}"
-          placeholder="${EMOJI}" maxlength="130" autocomplete="off" autocapitalize="none" spellcheck="false"
-          ${error ? html`aria-invalid="true" aria-describedby="error-${id}"` : ''}>
-        ${error ? html`<p class="error" id="error-${id}">${error}</p>` : ''}
+        ${emojiField(`e-${id}`, emoji, fallback, error)}
       </div>
       <label class="hide" for="h-${id}"><input type="checkbox" id="h-${id}" name="h-${id}" ${hidden ? 'checked' : ''}> hide<span class="sr"> ${name}</span></label>
     </li>`;
-}
+};
 
 interface GamesView {
   games: GameRow[];
@@ -288,6 +321,10 @@ interface GamesView {
   show: number;
   hasMore: boolean;
   saved?: boolean;
+  /** Shown for games without their own emoji. */
+  fallback: string;
+  /** Left out while searching. */
+  settings: GameSettings | null;
   /** What's shown hasn't been saved. */
   unsaved?: boolean;
 }
@@ -301,7 +338,7 @@ export function gamesUrl(q: string, show: number, saved = false): string {
   return params.size ? `/games?${params}` : '/games';
 }
 
-export function gamesPage({ games, q, show, hasMore, saved, unsaved }: GamesView): Html {
+export function gamesPage({ games, q, show, hasMore, saved, unsaved, fallback, settings }: GamesView): Html {
   return html`
     ${saved ? note(html`saved. if you're playing now, slack catches up within a minute`) : ''}
     <div class="head">
@@ -318,8 +355,11 @@ export function gamesPage({ games, q, show, hasMore, saved, unsaved }: GamesView
         <form class="part" id="games" method="post" action="/games" ${unsaved ? 'data-unsaved' : ''}>
           <input type="hidden" name="q" value="${q}">
           <input type="hidden" name="show" value="${show}">
-          <ul class="rows games">${games.map(gameRow)}</ul>
+          <p class="note" id="emoji-sign-in" hidden>to see the slack's custom emojis here, <a href="/slack/start">sign in with slack again</a></p>
+          ${settings ? settingsFields(settings) : ''}
+          <ul class="rows games">${games.map(gameRow(fallback))}</ul>
           ${hasMore ? html`<a class="btn second more" id="more" href="${gamesUrl(q, show + PAGE_SIZE)}">show more</a>` : ''}
+          <ul class="suggestions" id="suggestions" role="listbox" aria-label="emojis" hidden></ul>
           <div class="savebar" id="savebar"><button class="btn">save changes</button></div>
         </form>
         <script src="${gamesJsUrl}"></script>`

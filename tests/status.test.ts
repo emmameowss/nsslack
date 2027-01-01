@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMOJI, isOurs, normalizeEmoji, planUpdate, statusText } from '../src/status.js';
+import { cleanWording, EMOJI, isOurs, normalizeEmoji, planUpdate, statusText } from '../src/status.js';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -47,6 +47,30 @@ describe('isOurs', () => {
     ['their custom emoji', { ...ours, emoji: ':mushroom:' }, { ...ours, emoji: ':mushroom:' }, true],
     ['their custom emoji, after a lost reply', { ...ours, emoji: ':smash:' }, null, true],
   ])('%s', (_, current, last, expected) => expect(isOurs(current, last, [':smash:'])).toBe(expected));
+});
+
+describe('custom wording', () => {
+  it('puts the game in, shortening only its name', () => {
+    expect(statusText('Smash $& Co', 'losing at {game} again')).toBe('losing at Smash $& Co again');
+    const long = statusText('x'.repeat(200), 'losing at {game} again');
+    expect(long).toHaveLength(100);
+    expect(long).toMatch(/^losing at x+… again$/);
+  });
+  it.each([
+    ['  losing   at {Game} ', 'losing at {game}'],
+    ['{game}', '{game}'],
+    ['', null],
+    ['Playing {game}', null],
+    ['gaming', undefined],
+    ['{game} {game}', undefined],
+    [`${'x'.repeat(60)}{game}`, undefined],
+  ])('%s becomes %s', (input, expected) => expect(cleanWording(input)).toBe(expected));
+  it.each([
+    ['after a lost reply', 'losing at R&amp;D:tm:', ':video_game:', true],
+    ['their own words', 'losing at life', ':video_game:', false],
+    ['their own emoji', 'losing at R&amp;D:tm:', ':pizza:', false],
+  ])('recognises it: %s', (_, text, emoji, expected) =>
+    expect(isOurs({ text, emoji, expiresAt: null }, null, [], 'losing at R&D™')).toBe(expected));
 });
 
 describe('normalizeEmoji', () => {

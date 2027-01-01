@@ -79,9 +79,10 @@ form.addEventListener('input', () => { unsaved = true; bar.hidden = false; });
 form.addEventListener('submit', () => { unsaved = false; });
 // Adds the colons when you leave the field.
 form.addEventListener('change', ({ target }) => {
-  if (!target.matches('.input')) return;
+  if (!target.matches('[data-emoji]')) return;
   const name = /^:?([\\p{L}\\p{M}\\p{N}_+'-]+(?:::skin-tone-[2-6])?):?$/u.exec(target.value.trim());
   if (name) target.value = ':' + name[1] + ':';
+  preview([target]);
 });
 addEventListener('beforeunload', (event) => { if (unsaved) event.preventDefault(); });
 
@@ -98,6 +99,7 @@ form.addEventListener('click', async (event) => {
     form.querySelector('ul').append(...added);
     form.elements.show.value = next.querySelector('[name=show]').value;
     added[0]?.querySelector('.input').focus();
+    preview(added.map((row) => row.querySelector('.input')));
     const nextMore = next.getElementById('more');
     if (nextMore) more.replaceWith(nextMore);
     else more.remove();
@@ -105,6 +107,112 @@ form.addEventListener('click', async (event) => {
     location.href = more.href;
   }
 });
+
+const list = document.getElementById('suggestions');
+const nameOf = (input) => input.value.trim().toLowerCase().replace(/^:/, '').replace(/:.*$/, '');
+const pictureBox = (input) => input.parentElement.querySelector('.preview');
+const ask = async (params) => {
+  const res = await fetch('/emojis?' + new URLSearchParams(params));
+  if (!res.ok) throw new Error('emojis');
+  const found = await res.json();
+  document.getElementById('emoji-sign-in').hidden = !found.needsSignIn;
+  return found;
+};
+function picture({ url, char }) {
+  const el = document.createElement(url ? 'img' : 'span');
+  if (url) Object.assign(el, { src: url, alt: '' });
+  else el.textContent = char;
+  el.className = 'emoji';
+  return el;
+}
+
+// Shows each field's emoji, or a question mark if Slack doesn't have it.
+async function preview(inputs) {
+  const names = [...new Set(inputs.map(nameOf).filter(Boolean))].slice(0, 200);
+  const found = await ask({ names: names.join(',') }).catch(() => null);
+  if (!found) return;
+  const byName = new Map(found.emojis.map((emoji) => [emoji.name, emoji]));
+  for (const input of inputs) {
+    const name = nameOf(input);
+    const emoji = byName.get(name);
+    const isMissing = names.includes(name) && !emoji && found.complete;
+    pictureBox(input).replaceChildren(...(emoji ? [picture(emoji)] : isMissing ? ['?'] : []));
+    pictureBox(input).title = isMissing ? "can't find that emoji in slack" : '';
+  }
+}
+
+let field = null;
+let active = -1;
+let timer;
+function close() {
+  clearTimeout(timer);
+  field?.setAttribute('aria-expanded', 'false');
+  field?.removeAttribute('aria-activedescendant');
+  field = null;
+  active = -1;
+  list.hidden = true;
+}
+function highlight(index) {
+  active = index;
+  [...list.children].forEach((option, i) => option.setAttribute('aria-selected', String(i === index)));
+  field.setAttribute('aria-activedescendant', list.children[index].id);
+}
+function pick(option) {
+  const input = field;
+  input.value = ':' + option.dataset.name + ':';
+  close();
+  preview([input]);
+}
+async function suggest(input) {
+  const query = nameOf(input);
+  const found = await ask({ q: query }).catch(() => null);
+  // They may have typed more, or left.
+  if (!found || field !== input || nameOf(input) !== query) return;
+  active = -1;
+  input.removeAttribute('aria-activedescendant');
+  list.replaceChildren(...found.emojis.map((emoji, i) => {
+    const option = document.createElement('li');
+    Object.assign(option, { id: 'suggestion-' + i, role: 'option' });
+    option.dataset.name = emoji.name;
+    option.setAttribute('aria-selected', 'false');
+    option.append(picture(emoji), emoji.name);
+    return option;
+  }));
+  list.hidden = !found.emojis.length;
+  input.setAttribute('aria-expanded', String(!list.hidden));
+  input.parentElement.append(list);
+}
+
+form.addEventListener('input', ({ target }) => {
+  if (!target.matches('[data-emoji]')) return;
+  close();
+  pictureBox(target).replaceChildren();
+  if (!nameOf(target)) return;
+  field = target;
+  timer = setTimeout(suggest, 100, target);
+});
+form.addEventListener('keydown', (event) => {
+  if (!field || list.hidden || event.isComposing) return;
+  const count = list.children.length;
+  if (event.key === 'ArrowDown') highlight((active + 1) % count);
+  else if (event.key === 'ArrowUp') highlight(active <= 0 ? count - 1 : active - 1);
+  else if (event.key === 'Enter' && active >= 0) pick(list.children[active]);
+  else if (event.key === 'Escape') close();
+  else return;
+  event.preventDefault();
+});
+// Keeps the focus in the field.
+form.addEventListener('mousedown', (event) => { if (event.target.closest('#suggestions')) event.preventDefault(); });
+form.addEventListener('click', (event) => {
+  const option = event.target.closest('[role=option]');
+  if (option && field) pick(option);
+});
+form.addEventListener('focusin', ({ target }) => {
+  if (!target.matches('[data-emoji]')) return;
+  for (const [name, value] of [['role', 'combobox'], ['aria-autocomplete', 'list'], ['aria-controls', 'suggestions'], ['aria-expanded', 'false']]) target.setAttribute(name, value);
+});
+form.addEventListener('focusout', close);
+preview([...form.querySelectorAll('[data-emoji]')]);
 `;
 
 // Tells the server which time zone to use. Reloads only if that worked, so it can't loop.

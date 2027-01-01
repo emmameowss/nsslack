@@ -312,6 +312,50 @@ describe('games and emojis', () => {
     await tick();
     expect(w.link()).toMatchObject({ lastRequested: 'Playing Smash', lastEmojiUrl: null });
   });
+  it('uses their default emoji, then the controller if Slack has neither', async () => {
+    w.store.updateLink(U1, { defaultEmoji: ':fire:' });
+    await tick();
+    expect(w.statuses.get('tok-U1')?.emoji).toBe(':fire:');
+    w.store.setEmoji(U1, 'g-Smash', ':nope:');
+    w.slack.setStatus.mockRejectedValueOnce(new SlackBadEmoji('x'));
+    await tick();
+    expect(w.statuses.get('tok-U1')?.emoji).toBe(':fire:');
+    expect(w.link()?.defaultEmojiRejected).toBe(false);
+    w.play('U1', 'Zelda');
+    w.slack.setStatus.mockRejectedValueOnce(new SlackBadEmoji('x'));
+    await tick();
+    expect(w.statuses.get('tok-U1')?.emoji).toBe(':video_game:');
+    expect(w.link()?.defaultEmojiRejected).toBe(true);
+  });
+  it('changes the wording mid-game, and still gives their status back', async () => {
+    w.statuses.set('tok-U1', LUNCH);
+    await tick();
+    w.store.updateLink(U1, { wording: 'losing at {game}' });
+    await tick();
+    expect(statusOf()).toBe('losing at Smash');
+    w.play('U1', null);
+    await tick();
+    expect(w.statuses.get('tok-U1')).toEqual(LUNCH);
+  });
+  it('knows its own wording when replies get lost', async () => {
+    w.statuses.set('tok-U1', LUNCH);
+    w.store.updateLink(U1, { wording: '{game}!' });
+    await tick();
+    w.play('U1', 'Zelda');
+    w.slack.setStatus.mockImplementationOnce(async (token, text, emoji) => {
+      w.statuses.set(token, { text, emoji, expiresAt: null });
+      throw new Error('timeout');
+    });
+    await tick();
+    // This one never arrives.
+    w.play('U1', 'Kirby');
+    w.slack.setStatus.mockRejectedValueOnce(new Error('timeout'));
+    await tick();
+    expect(statusOf()).toBe('Zelda!');
+    w.play('U1', null);
+    await tick();
+    expect(w.statuses.get('tok-U1')).toEqual(LUNCH);
+  });
   it('treats a hidden game like not playing', async () => {
     w.statuses.set('tok-U1', LUNCH);
     await tick();

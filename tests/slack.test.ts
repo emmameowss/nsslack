@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SlackBadEmoji, SlackRateLimited, SlackTokenRevoked, createSlackApi } from '../src/slack.js';
+import { SlackBadEmoji, SlackMissingScope, SlackRateLimited, SlackTokenRevoked, createSlackApi } from '../src/slack.js';
 import { isOurs } from '../src/status.js';
 
 const config = { baseUrl: 'https://x.example', slackClientId: 'id', slackClientSecret: 'shh', slackTeamId: 'T1' };
@@ -19,11 +19,11 @@ beforeEach(() => {
 });
 
 describe('sign-in', () => {
-  it('asks for only the two user scopes', () => {
+  it('asks for only the scopes it needs', () => {
     const url = new URL(slack.authorizeUrl('abc'));
     expect(url.origin + url.pathname).toBe('https://slack.com/oauth/v2/authorize');
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      client_id: 'id', user_scope: SCOPES, redirect_uri: 'https://x.example/slack/callback', state: 'abc', team: 'T1',
+      client_id: 'id', user_scope: `${SCOPES},emoji:read`, redirect_uri: 'https://x.example/slack/callback', state: 'abc', team: 'T1',
     });
   });
   it('returns the user token', async () => {
@@ -80,6 +80,18 @@ describe('status', () => {
   it('clears both fields', async () => {
     await slack.clearStatus('tok');
     expect(JSON.parse(sent().form.get('profile')!)).toEqual({ status_text: '', status_emoji: '', status_expiration: 0 });
+  });
+});
+
+describe('emojis', () => {
+  it('lists custom ones, with pictures only from Slack', async () => {
+    const url = 'https://emoji.slack-edge.com/T1/blobcat/a.png';
+    reply.body = { ok: true, emoji: { blobcat: url, cat: 'alias:blobcat', evil: 'https://evil.example/a.png', junk: 'junk' } };
+    expect(await slack.listEmojis('tok')).toEqual(new Map([['blobcat', url], ['cat', 'alias:blobcat']]));
+  });
+  it('knows when they signed in without it', async () => {
+    reply.body = { ok: false, error: 'missing_scope' };
+    await expect(slack.listEmojis('tok')).rejects.toBeInstanceOf(SlackMissingScope);
   });
 });
 

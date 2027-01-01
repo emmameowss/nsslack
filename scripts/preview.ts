@@ -15,7 +15,7 @@ const patch = (p: Partial<Link>) => {
   if (link) link = { ...link, ...p };
 };
 const reset = { state: 'new', nickname: null, codeLast4: null } as const;
-const blank: Link = { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, slackName: null, slackAvatarUrl: null, lastExpiresAt: null };
+const blank: Link = { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, slackName: null, slackAvatarUrl: null, lastExpiresAt: null };
 // Public, so it opens signed out too: /people/U2
 const kim: Link = {
   ...blank, userId: 'U2', state: 'connected', slackName: 'Kim', bio: 'mostly mario kart, sorry', showPlaying: true, showHistory: true, isPublic: true,
@@ -128,6 +128,9 @@ const app = createWeb({
     authorizeUrl: (state) => `/slack/callback?code=preview&state=${state}`,
     exchangeCode: async () => ({ ...KEY, token: 'preview' }),
     revoke: async () => {},
+    listEmojis: async () => new Map([
+      ['mushroom-dance', 'https://a.slack-edge.com/production-standard-emoji-assets/14.0/apple-large/1f344.png'], ['shroom', 'alias:mushroom'],
+    ]),
     getStatus: async () => ({
       text: '', emoji: '', expiresAt: null, name: 'Robin',
       avatarUrl: 'https://a.slack-edge.com/production-standard-emoji-assets/14.0/apple-large/1f344.png',

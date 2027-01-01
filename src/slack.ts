@@ -1,6 +1,8 @@
 import type { Config, SlackApi, SlackStatus } from './types.js';
 
 const SCOPES = ['users.profile:read', 'users.profile:write'];
+/** Only for the emoji picker, so people can sign in without it. */
+const EMOJI_SCOPE = 'emoji:read';
 const REVOKED = new Set(['token_revoked', 'invalid_auth', 'account_inactive']);
 // Slack escapes these when reading, so undo it before writing.
 const unescape = (text: string) => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
@@ -16,6 +18,10 @@ export class SlackTokenRevoked extends Error {
 
 export class SlackBadEmoji extends Error {
   override name = 'SlackBadEmoji';
+}
+
+export class SlackMissingScope extends Error {
+  override name = 'SlackMissingScope';
 }
 
 export class SlackRateLimited extends Error {
@@ -37,6 +43,7 @@ interface Reply {
     image_72?: string;
     status_emoji_display_info?: { display_url?: string }[];
   };
+  emoji?: Record<string, string>;
   team?: { id?: string };
   authed_user?: { id?: string; scope?: string; access_token?: string };
 }
@@ -58,6 +65,7 @@ export function createSlackApi(config: SlackConfig, fetchImpl: typeof fetch = fe
     const reply = (await res.json()) as Reply;
     if (reply.ok) return reply;
     if (reply.error && REVOKED.has(reply.error)) throw new SlackTokenRevoked(reply.error);
+    if (reply.error === 'missing_scope') throw new SlackMissingScope(method);
     if (reply.error?.includes('emoji')) throw new SlackBadEmoji(reply.error);
     throw new Error(`${method}: ${reply.error}`);
   }
@@ -89,7 +97,7 @@ export function createSlackApi(config: SlackConfig, fetchImpl: typeof fetch = fe
     authorizeUrl(state) {
       const url = new URL('https://slack.com/oauth/v2/authorize');
       url.search = new URLSearchParams({
-        client_id: config.slackClientId, user_scope: SCOPES.join(','), redirect_uri: redirectUri, state, team: config.slackTeamId,
+        client_id: config.slackClientId, user_scope: [...SCOPES, EMOJI_SCOPE].join(','), redirect_uri: redirectUri, state, team: config.slackTeamId,
       }).toString();
       return url.href;
     },
@@ -112,6 +120,11 @@ export function createSlackApi(config: SlackConfig, fetchImpl: typeof fetch = fe
     },
     revoke: async (token) => {
       await call('auth.revoke', {}, token);
+    },
+    async listEmojis(token) {
+      const { emoji = {} } = await call('emoji.list', {}, token);
+      return new Map(Object.entries(emoji).filter(([, link]) =>
+        link.startsWith('alias:') || EMOJI_HOSTS.includes(URL.parse(link)?.origin ?? '')));
     },
   };
 }

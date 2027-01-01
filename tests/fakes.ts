@@ -31,6 +31,7 @@ export function world() {
     restoreStatus: vi.fn<SlackApi['restoreStatus']>(async (token, status) => void statuses.set(token, status)),
     clearStatus: vi.fn<SlackApi['clearStatus']>(async (token) => void statuses.delete(token)),
     revoke: vi.fn<SlackApi['revoke']>(async () => {}),
+    listEmojis: vi.fn<SlackApi['listEmojis']>(async () => new Map()),
   };
   const nintendo = {
     lookupCode: vi.fn<NintendoApi['lookupCode']>(async () => ({ nsaId: 'n-U1', nickname: 'Robin' })),

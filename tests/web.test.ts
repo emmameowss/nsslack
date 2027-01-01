@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiKeyInfo, EmojiChoice, HistoryData, Link, LookupResult, Person, PlaySession, SlackStatus } from '../src/types.js';
 import { hashApiKey } from '../src/api.js';
+import { SlackMissingScope } from '../src/slack.js';
 import { createWeb } from '../src/web.js';
 
 const BASE = 'https://status.example.com';
@@ -36,6 +37,7 @@ function setup() {
     authorizeUrl: vi.fn((state: string) => `https://slack.com/oauth/v2/authorize?state=${state}`),
     exchangeCode: vi.fn(async () => ({ ...KEY, token: 'xoxp-secret' })),
     revoke: vi.fn(async () => {}),
+    listEmojis: vi.fn(async () => new Map([['blobcat', 'https://emoji.slack-edge.com/T1/blobcat/a.png'], ['cat-alias', 'alias:blobcat'], ['shroom', 'alias:mushroom']])),
     getStatus: vi.fn(async (): Promise<SlackStatus> => ({ text: '', emoji: '', expiresAt: null, name: 'Robin', avatarUrl: 'https://a' })),
   };
   const nintendo = { botFriendCode: vi.fn(async () => '1234-5678-9012') };
@@ -54,7 +56,7 @@ function setup() {
 }
 
 function link(patch: Partial<Link> = {}): Link {
-  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, slackName: null, slackAvatarUrl: null, lastExpiresAt: null, ...patch };
+  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, slackName: null, slackAvatarUrl: null, lastExpiresAt: null, ...patch };
 }
 
 const cookieOf = (res: Response) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
@@ -375,6 +377,36 @@ describe('games', () => {
     expect(body).toContain('value="🍄"');
     expect(body).toContain('value=":ok:"');
     expect(body).toContain('use its slack name');
+    expect(t.store.setEmoji).not.toHaveBeenCalled();
+  });
+  it('saves a default emoji and wording', async () => {
+    const cookie = cookieOf(await signIn({ state: 'connected', defaultEmojiRejected: true }));
+    await post(cookie, '/games', { default: 'fire', wording: 'losing at {game}', 'e-g1': ':video_game:' });
+    expect(t.store.updateLink.mock.calls).toEqual([
+      [KEY, { defaultEmoji: ':fire:', defaultEmojiRejected: false }], [KEY, { wording: 'losing at {game}' }],
+    ]);
+    // Kept, as it isn't their default any more.
+    expect(t.store.setEmoji.mock.calls).toEqual([[KEY, 'g1', ':video_game:']]);
+  });
+  it('leaves them alone while searching', async () => {
+    const cookie = cookieOf(await signIn({ state: 'connected', defaultEmoji: ':fire:', wording: 'at {game}' }));
+    const page = await (await get(cookie, '/games')).text();
+    expect(page).toContain('value="at {game}"');
+    expect(page).toContain('placeholder=":fire:"');
+    expect(await (await get(cookie, '/games?q=smash')).text()).not.toContain('name="wording"');
+    await post(cookie, '/games', { q: 'smash', 'e-g1': ':ok:' });
+    expect(t.store.updateLink).not.toHaveBeenCalled();
+  });
+  it('clears them when empty', async () => {
+    const cookie = cookieOf(await signIn({ state: 'connected', defaultEmoji: ':fire:', wording: 'at {game}' }));
+    await post(cookie, '/games', { default: '', wording: '' });
+    expect(t.store.updateLink.mock.calls).toEqual([[KEY, { defaultEmoji: null, defaultEmojiRejected: false }], [KEY, { wording: null }]]);
+  });
+  it('saves nothing if the wording has no game', async () => {
+    const res = await post(cookieOf(await signIn({ state: 'connected' })), '/games', { default: ':ok:', wording: 'gaming', 'e-g1': ':a:' });
+    expect(res.status).toBe(422);
+    expect(await res.text()).toContain('id="error-wording"');
+    expect(t.store.updateLink).not.toHaveBeenCalled();
     expect(t.store.setEmoji).not.toHaveBeenCalled();
   });
   it('serves icons', async () => {
@@ -882,5 +914,44 @@ describe('api', () => {
     const res = await call('/api/me/history', apiKey);
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: 'something went wrong' });
+  });
+});
+
+describe('emoji picker', () => {
+  const blobcat = { name: 'blobcat', url: 'https://emoji.slack-edge.com/T1/blobcat/a.png' };
+  const ask = async (cookie: string, query: string) => (await get(cookie, `/emojis?${query}`)).json();
+
+  it('needs a sign-in', async () => {
+    expect((await get('', '/emojis?q=cat')).status).toBe(401);
+    expect(t.slack.listEmojis).not.toHaveBeenCalled();
+  });
+  it('searches custom and standard ones, best first, asking Slack once', async () => {
+    const cookie = cookieOf(await signIn());
+    const { emojis, complete } = await ask(cookie, 'q=cat');
+    expect(complete).toBe(true);
+    expect(emojis).toHaveLength(8);
+    expect(emojis[0]).toEqual({ name: 'cat', char: '🐱' });
+    expect((await ask(cookie, 'q=blob')).emojis).toEqual([blobcat]);
+    expect(t.slack.listEmojis).toHaveBeenCalledTimes(1);
+  });
+  it('looks up exact names, following aliases', async () => {
+    const { emojis } = await ask(cookieOf(await signIn()), 'names=cat-alias,shroom,nope');
+    expect(emojis).toEqual([{ ...blobcat, name: 'cat-alias' }, { name: 'shroom', char: '🍄' }]);
+  });
+  it('still has standard ones without the permission, until they sign in again', async () => {
+    t.slack.listEmojis.mockRejectedValueOnce(new SlackMissingScope('emoji.list'));
+    const cookie = cookieOf(await signIn());
+    for (let i = 0; i < 2; i++) {
+      expect(await ask(cookie, 'names=mushroom,blobcat')).toEqual({ emojis: [{ name: 'mushroom', char: '🍄' }], complete: false, needsSignIn: true });
+    }
+    expect(t.slack.listEmojis).toHaveBeenCalledTimes(1);
+    expect(await ask(cookieOf(await signIn()), 'names=blobcat')).toEqual({ emojis: [blobcat], complete: true, needsSignIn: false });
+  });
+  it('keeps the old list if Slack fails later', async () => {
+    const cookie = cookieOf(await signIn());
+    await ask(cookie, 'q=blob');
+    t.clock.now += 2 * 3_600_000;
+    t.slack.listEmojis.mockRejectedValueOnce(new Error('down'));
+    expect(await ask(cookie, 'q=blob')).toEqual({ emojis: [blobcat], complete: true, needsSignIn: false });
   });
 });

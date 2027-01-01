@@ -3,9 +3,9 @@ import { assets } from '../src/assets.js';
 
 function leave(value: string): string {
   const listeners: Record<string, (event: unknown) => void> = {};
-  const form = { dataset: {}, addEventListener: (name: string, listener: () => void) => void (listeners[name] = listener) };
+  const form = { dataset: {}, querySelectorAll: () => [], addEventListener: (name: string, listener: () => void) => void (listeners[name] = listener) };
   const input = { value, matches: () => true };
-  new Function('document', 'addEventListener', String(assets['games.js']!.body))({ getElementById: (id: string) => (id === 'games' ? form : {}) }, () => {});
+  new Function('document', 'addEventListener', 'fetch', String(assets['games.js']!.body))({ getElementById: (id: string) => (id === 'games' ? form : {}) }, () => {}, async () => ({ ok: false }));
   listeners.change?.({ target: input });
   return input.value;
 }

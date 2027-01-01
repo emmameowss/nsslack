@@ -6,7 +6,7 @@ export const WAITING_MS = 24 * 60 * 60_000;
 const LOOKUP_MS = 10 * 60_000;
 
 export const NO_STATUS = {
-  lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, lastText: null, lastEmoji: null, lastExpiresAt: null,
+  lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, lastTried: null, lastText: null, lastEmoji: null, lastExpiresAt: null,
   savedText: null, savedEmoji: null, savedExpiresAt: null,
 } satisfies LinkPatch;
 export const UNLINKED = {
@@ -21,7 +21,10 @@ export const lastOf = (link: Link) =>
   link.lastText === null ? null : { text: link.lastText, emoji: link.lastEmoji ?? '' };
 export const savedOf = (link: Link): SlackStatus | null =>
   link.savedText === null ? null : { text: link.savedText, emoji: link.savedEmoji ?? '', expiresAt: link.savedExpiresAt };
-export const emojisOf = (store: Store, key: UserKey) => [...store.getEmojis(key).values()].map((e) => e.emoji);
+/** Whether we set this status. */
+export const isFromUs = (store: Store, link: Link, current: SlackStatus) => isOurs(
+  current, lastOf(link), [...[...store.getEmojis(link).values()].map((e) => e.emoji), ...(link.defaultEmoji ? [link.defaultEmoji] : [])], link.lastTried,
+);
 /** Something to clear or put back. */
 export const hasStatus = (link: Link) => link.lastText !== null || link.savedText !== null;
 
@@ -63,7 +66,7 @@ export function createLinks({ store, slack, nintendo, lock, now }: LinksDeps): L
   async function endStatus(link: Link) {
     if (!hasStatus(link)) return;
     const current = await slack.getStatus(link.slackToken);
-    if (isEmpty(current) || isOurs(current, lastOf(link), emojisOf(store, link))) {
+    if (isEmpty(current) || isFromUs(store, link, current)) {
       const saved = savedOf(link);
       if (saved && (saved.expiresAt ?? Infinity) > now()) await slack.restoreStatus(link.slackToken, saved);
       else if (!isEmpty(current)) await slack.clearStatus(link.slackToken);

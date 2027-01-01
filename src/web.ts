@@ -7,16 +7,17 @@ import { secureHeaders } from 'hono/secure-headers';
 import { accountJson, createApiKey, hashApiKey, historyJson } from './api.js';
 import { apiPage } from './api-page.js';
 import { assets } from './assets.js';
+import { createEmojis } from './emojis.js';
 import { buildHistory, createZone } from './history.js';
 import { historyPage } from './history-page.js';
 import { buildProfile, cleanBio, collection, hasProfile, MAX_BIO, playingNow } from './profile.js';
 import { peoplePage, profilePage, type Settings } from './profile-page.js';
 import {
   codePage, confirmPage, emojiErrors, errorPage, gamesPage, gamesUrl, homePage, layout, messages, notices, PAGE_SIZE, profileUrl,
-  shownStatus, signedOutPage, switchPage, titleOf, waitingPage, type Html, type LayoutOptions,
+  shownStatus, signedOutPage, switchPage, titleOf, waitingPage, wordingError, type GameSettings, type Html, type LayoutOptions,
 } from './pages.js';
 import { IMAGE_HOSTS } from './slack.js';
-import { EMOJI, normalizeEmoji } from './status.js';
+import { cleanWording, EMOJI, normalizeEmoji } from './status.js';
 import type { Config, Link, Links, NintendoApi, SlackApi, Store, UserKey, Worker } from './types.js';
 
 const MINUTE = 60_000;
@@ -33,7 +34,7 @@ const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax'
 export interface WebDeps {
   config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
   store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'getGame' | 'getHistory' | 'listPeople' | 'setApiKey' | 'deleteApiKey' | 'getApiKey' | 'markApiKeyUsed' | 'getLinkByApiKey'>;
-  slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke' | 'getStatus'>;
+  slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke' | 'getStatus' | 'listEmojis'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
   worker: Pick<Worker, 'health'>;
@@ -45,6 +46,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
   const origin = new URL(config.baseUrl).origin;
   const allowLookup = createLimit(MAX_LOOKUPS, LOOKUP_WINDOW, now);
   const allowApiCall = createLimit(MAX_API_CALLS, MINUTE, now);
+  const emojiList = createEmojis(slack, now);
   let botCode: string | null = null;
 
   const render = (
@@ -199,6 +201,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     }
 
     store.saveSignIn(key, user.token);
+    emojiList.retry(key);
     try {
       const { name, avatarUrl } = await slack.getStatus(user.token);
       if (name) store.updateLink(key, { slackName: name, slackAvatarUrl: avatarUrl ?? null });
@@ -319,6 +322,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const q = (c.req.query('q') ?? '').trim().slice(0, 100);
     const show = showOf(c.req.query('show'));
     const emojis = store.getEmojis(keyOf(link));
+    const rejected = fallbackOf(link) === EMOJI ? emojiErrors.rejected : emojiErrors.rejectedForDefault;
     const found = store.listGames().filter((game) => searchable(game.name).includes(searchable(q)));
     const hidden = store.getHidden(keyOf(link));
     // Theirs first. Otherwise the order stays.
@@ -326,10 +330,15 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     found.sort((a, b) => isTheirs(b) - isTheirs(a));
     const games = found.slice(0, show).map((game) => {
       const choice = emojis.get(game.id);
-      return { ...game, hidden: hidden.has(game.id), emoji: choice?.emoji ?? '', error: choice?.rejected ? emojiErrors.rejected : undefined };
+      return { ...game, hidden: hidden.has(game.id), emoji: choice?.emoji ?? '', error: choice?.rejected ? rejected : undefined };
     });
     const saved = c.req.query('saved') === '1';
-    return render(c, 'games', gamesPage({ games, q, show, hasMore: found.length > show, saved }), { user: link, page: 'games', width: 'wide' });
+    return render(c, 'games', gamesPage({
+      games, q, show, hasMore: found.length > show, saved, fallback: fallbackOf(link),
+      settings: q ? null : {
+        emoji: link.defaultEmoji ?? '', wording: link.wording ?? '', emojiError: link.defaultEmojiRejected ? emojiErrors.rejected : undefined,
+      },
+    }), { user: link, page: 'games', width: 'wide' });
   });
 
   app.post('/games', async (c) => {
@@ -343,6 +352,23 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const changes: [gameId: string, emoji: string | null][] = [];
     let valid = true;
 
+    // Left out of the form while searching.
+    let settings: GameSettings | null = null;
+    let defaultEmoji = link.defaultEmoji;
+    let wording = link.wording;
+    if (typeof body.default === 'string' && typeof body.wording === 'string') {
+      const typed = body.default.trim();
+      const emoji = typed ? normalizeEmoji(typed) : EMOJI;
+      const words = cleanWording(body.wording);
+      settings = {
+        emoji: typed, emojiError: emoji ? undefined : emojiErrors.invalid,
+        wording: body.wording, wordingError: words === undefined ? wordingError : undefined,
+      };
+      if (!emoji || words === undefined) valid = false;
+      defaultEmoji = emoji === EMOJI ? null : emoji;
+      wording = words ?? null;
+    }
+
     const games = store.listGames().flatMap((game) => {
       const input = body[`e-${game.id}`];
       if (typeof input !== 'string') return [];
@@ -355,17 +381,30 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
         valid = false;
         return { ...game, hidden, emoji: typed, error: emojiErrors.invalid };
       }
-      const after = emoji === EMOJI ? '' : emoji;
+      // The controller only needs saving if it isn't their default.
+      const after = !typed || (emoji === EMOJI && !defaultEmoji) ? '' : emoji;
       if (after !== before) changes.push([game.id, after || null]);
       return { ...game, hidden, emoji: typed };
     });
     const q = typeof body.q === 'string' ? body.q.slice(0, 100) : '';
     const show = showOf(body.show);
-    if (!valid) return render(c, 'games', gamesPage({ games, q, show, hasMore: false, unsaved: true }), { status: 422, user: link, page: 'games', width: 'wide' });
+    if (!valid) return render(c, 'games', gamesPage({ games, q, show, hasMore: false, unsaved: true, fallback: fallbackOf(link), settings }), { status: 422, user: link, page: 'games', width: 'wide' });
 
+    if (defaultEmoji !== link.defaultEmoji) store.updateLink(key, { defaultEmoji, defaultEmojiRejected: false });
+    if (wording !== link.wording) store.updateLink(key, { wording });
     for (const [gameId, emoji] of changes) store.setEmoji(key, gameId, emoji);
     for (const [gameId, hidden] of hiddenChanges) store.setHidden(key, gameId, hidden);
     return c.redirect(gamesUrl(q, show, true), 303);
+  });
+
+  // For the picker: `q` searches, `names` looks up exact ones.
+  app.get('/emojis', async (c) => {
+    const link = await currentLink(c);
+    if (!link) return c.json({ error: 'sign in first' }, 401);
+    const q = c.req.query('q');
+    return c.json(q === undefined
+      ? await emojiList.find(link, (c.req.query('names') ?? '').split(','))
+      : await emojiList.search(link, q.trim().toLowerCase().slice(0, 100)));
   });
 
   app.get('/games/:id/icon', (c) => {
@@ -439,6 +478,9 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
 
   return app;
 }
+
+/** Shown for games without their own emoji. */
+const fallbackOf = (link: Link) => (!link.defaultEmojiRejected && link.defaultEmoji) || EMOJI;
 
 /** Counts per person, over a sliding window. */
 function createLimit(max: number, window: number, now: () => number) {
