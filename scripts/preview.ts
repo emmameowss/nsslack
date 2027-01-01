@@ -15,7 +15,7 @@ const patch = (p: Partial<Link>) => {
   if (link) link = { ...link, ...p };
 };
 const reset = { state: 'new', nickname: null, codeLast4: null } as const;
-const blank: Link = { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, lastStatusAt: null, slackName: null, slackAvatarUrl: null, lastExpiresAt: null };
+const blank: Link = { ...KEY, ...reset, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, lastGameName: null, lastGameIconUrl: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, lastStatusAt: null, slackName: null, slackAvatarUrl: null, lastExpiresAt: null };
 // Public, so it opens signed out too: /people/U2
 const kim: Link = {
   ...blank, userId: 'U2', state: 'connected', slackName: 'Kim', bio: 'mostly mario kart, sorry', showPlaying: true, showHistory: true, isPublic: true,
@@ -122,6 +122,8 @@ const app = createWeb({
     getHidden: () => hidden,
     setHidden: (_key, id, hide) => void (hide ? hidden.add(id) : hidden.delete(id)),
     getIcon: (id) => ({ type: 'image/svg+xml', body: new TextEncoder().encode(swatch(Number(id.slice(1)))) }),
+    hasArt: () => false,
+    getArt: () => null,
     getEmojis: () => emojis,
     setEmoji: (_key, id, emoji) => {
       if (emoji) emojis.set(id, { emoji, rejected: false });

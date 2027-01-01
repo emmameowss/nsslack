@@ -33,6 +33,9 @@ export interface Link extends UserKey {
   lastRequestedEmoji: string | null;
   lastEmojiUrl: string | null;
   lastGameId: string | null;
+  /** As Nintendo sent them to this person. Editions can share a game ID. */
+  lastGameName: string | null;
+  lastGameIconUrl: string | null;
   /** Status text we last sent, even if Slack's reply got lost. */
   lastTried: string | null;
   /** They chose to be on the playing page. */
@@ -140,6 +143,11 @@ export interface Store {
   gamesWithoutIcon(): { id: string; iconUrl: string }[];
   saveIcon(gameId: string, icon: Icon): void;
   getIcon(gameId: string): Icon | null;
+  /** Art for what people are playing now that isn't saved yet. IDs come from artId. */
+  missingArt(): { id: string; iconUrl: string }[];
+  saveArt(id: string, icon: Icon): void;
+  hasArt(id: string): boolean;
+  getArt(id: string): Icon | null;
   /** One person's emojis, by game ID. */
   getEmojis(key: UserKey): Map<string, EmojiChoice>;
   setEmoji(key: UserKey, gameId: string, emoji: string | null): void;

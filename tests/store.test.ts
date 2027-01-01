@@ -147,10 +147,10 @@ describe('games', () => {
     old.updateLink(A, { lastRequested: 'Playing Smash' });
     old.close();
     const db = new DatabaseSync(path);
-    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; ALTER TABLE links DROP COLUMN show_playing; ALTER TABLE links DROP COLUMN show_history; ALTER TABLE links DROP COLUMN bio; ALTER TABLE links DROP COLUMN is_public; ALTER TABLE links DROP COLUMN default_emoji; ALTER TABLE links DROP COLUMN default_emoji_rejected; ALTER TABLE links DROP COLUMN wording; ALTER TABLE links DROP COLUMN last_tried; ALTER TABLE links DROP COLUMN last_status_at; DROP TABLE play_sessions; DROP TABLE game_totals; DROP TABLE hidden_games; DROP TABLE games; DROP TABLE emojis');
+    db.exec('ALTER TABLE links DROP COLUMN last_requested_emoji; ALTER TABLE links DROP COLUMN last_emoji_url; ALTER TABLE links DROP COLUMN show_playing; ALTER TABLE links DROP COLUMN show_history; ALTER TABLE links DROP COLUMN bio; ALTER TABLE links DROP COLUMN is_public; ALTER TABLE links DROP COLUMN default_emoji; ALTER TABLE links DROP COLUMN default_emoji_rejected; ALTER TABLE links DROP COLUMN wording; ALTER TABLE links DROP COLUMN last_tried; ALTER TABLE links DROP COLUMN last_status_at; ALTER TABLE links DROP COLUMN last_game_name; ALTER TABLE links DROP COLUMN last_game_icon_url; DROP TABLE play_sessions; DROP TABLE game_totals; DROP TABLE hidden_games; DROP TABLE games; DROP TABLE emojis');
     db.close();
     const store = openStore(path, cipher);
-    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, lastStatusAt: null });
+    expect(store.getLink(A)).toMatchObject({ slackToken: 'x', lastRequested: 'Playing Smash', lastRequestedEmoji: null, lastEmojiUrl: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, lastStatusAt: null, lastGameName: null, lastGameIconUrl: null });
     store.updateLink(A, { defaultEmoji: ':a:', defaultEmojiRejected: true, wording: 'at {game}' });
     expect(store.getLink(A)).toMatchObject({ defaultEmoji: ':a:', defaultEmojiRejected: true, wording: 'at {game}' });
     expect(store.getHistory(A, 'owner').sessions).toEqual([]);

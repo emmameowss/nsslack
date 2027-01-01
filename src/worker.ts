@@ -115,7 +115,9 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     if (used !== EMOJI && !emojiUrl) emojiUrl = (await slack.getStatus(link.slackToken).catch(() => null))?.emojiUrl;
     store.updateLink(link, {
       lastRequested: plan.text, lastRequestedEmoji: used, lastEmojiUrl: emojiUrl ?? null,
-      lastGameId: presence.playing ? presence.gameId : null, lastText: stored.text, lastEmoji: stored.emoji, lastExpiresAt: expiresAt, lastStatusAt: now(),
+      lastGameId: presence.playing ? presence.gameId : null,
+      lastGameName: presence.playing ? presence.game : null, lastGameIconUrl: presence.playing ? presence.iconUrl : null,
+      lastText: stored.text, lastEmoji: stored.emoji, lastExpiresAt: expiresAt, lastStatusAt: now(),
     });
   }
 

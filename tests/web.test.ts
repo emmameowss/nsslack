@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiKeyInfo, EmojiChoice, Health, HistoryData, Link, LookupResult, Person, PlaySession, SlackStatus } from '../src/types.js';
 import { hashApiKey } from '../src/api.js';
+import { artId } from '../src/icons.js';
 import { SlackMissingScope } from '../src/slack.js';
 import { createWeb } from '../src/web.js';
 
 const BASE = 'https://status.example.com';
 const NOW = 1_800_000_000_000;
+const EDITION = 'https://x.nintendo.net/s2';
 const KEY = { teamId: 'T1', userId: 'U1' };
 
 function setup() {
@@ -20,6 +22,8 @@ function setup() {
     }),
     listGames: vi.fn(() => [{ id: 'g1', name: 'Smash <3', hasIcon: true }, { id: 'g2', name: 'Zelda', hasIcon: false }]),
     getIcon: vi.fn((id: string) => (id === 'g1' ? { type: 'image/png', body: new Uint8Array([1, 2]) } : null)),
+    hasArt: vi.fn((id: string) => id === artId(EDITION)),
+    getArt: vi.fn((id: string) => (id === artId(EDITION) ? { type: 'image/png', body: new Uint8Array([3, 4]) } : null)),
     getEmojis: vi.fn(() => new Map<string, EmojiChoice>()),
     setEmoji: vi.fn(),
     updateLink: vi.fn(),
@@ -57,7 +61,7 @@ function setup() {
 }
 
 function link(patch: Partial<Link> = {}): Link {
-  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, lastStatusAt: null, slackName: null, slackAvatarUrl: null, lastExpiresAt: null, ...patch };
+  return { ...KEY, slackToken: '', nsaId: null, waitingSince: null, lastText: null, lastEmoji: null, savedText: null, savedEmoji: null, savedExpiresAt: null, nickname: null, codeLast4: null, state: 'new', lastRequested: null, lastRequestedEmoji: null, lastEmojiUrl: null, lastGameId: null, lastGameName: null, lastGameIconUrl: null, showPlaying: false, showHistory: false, bio: null, isPublic: false, defaultEmoji: null, defaultEmojiRejected: false, wording: null, lastTried: null, lastStatusAt: null, slackName: null, slackAvatarUrl: null, lastExpiresAt: null, ...patch };
 }
 
 const cookieOf = (res: Response) => res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
@@ -210,6 +214,26 @@ describe('pages', () => {
       '<b class="">Game 2</b><span>20h</span>',
       '<b class="sr">Game 3</b><span>9h</span>',
     ]);
+  });
+
+  it('shows the edition being played, with its own art', async () => {
+    const playing = { state: 'connected', lastGameId: 'g1', lastGameName: 'Smash Switch 2 Edition', lastRequested: 'Playing Smash Switch 2 Edition', lastExpiresAt: NOW + 1 } as const;
+    const body = await (await get(cookieOf(await signIn({ ...playing, lastGameIconUrl: EDITION })))).text();
+    expect(body).toContain('<h1>Smash Switch 2 Edition</h1>');
+    expect(body).toContain(`<img src="/art/${artId(EDITION)}" alt="">`);
+    // The games page only knows the shared name.
+    expect(body).toContain('href="/games?q=Smash+%3C3"');
+    const art = await t.app.request(`/art/${artId(EDITION)}`);
+    expect(art.headers.get('content-type')).toBe('image/png');
+    expect(new Uint8Array(await art.arrayBuffer())).toEqual(new Uint8Array([3, 4]));
+    expect((await t.app.request('/art/nope')).status).toBe(404);
+  });
+
+  it("uses the game's icon until the edition's art is saved", async () => {
+    const body = await (await get(cookieOf(await signIn({
+      state: 'connected', lastGameId: 'g1', lastGameName: 'Smash', lastGameIconUrl: 'https://x.nintendo.net/new', lastRequested: 'Playing Smash', lastExpiresAt: NOW + 1,
+    })))).text();
+    expect(body).toContain('<img src="/games/g1/icon" alt="">');
   });
 
   it('does not show an expired game', async () => {

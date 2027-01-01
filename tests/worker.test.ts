@@ -374,6 +374,18 @@ describe('games and emojis', () => {
     await tick();
     expect(w.link()).toMatchObject({ lastGameId: null, slackName: 'Robin' });
   });
+  it('keeps the live name and art per person when editions share an ID', async () => {
+    w.add('U2');
+    const acnh = { playing: true, gameId: 'g1' } as const;
+    w.friends.set('n-U1', { ...acnh, game: 'Animal Crossing', iconUrl: 'https://x.nintendo.net/1' });
+    w.friends.set('n-U2', { ...acnh, game: 'Animal Crossing Switch 2 Edition', iconUrl: 'https://x.nintendo.net/2' });
+    await tick();
+    expect(w.link('U1')).toMatchObject({ lastGameName: 'Animal Crossing', lastGameIconUrl: 'https://x.nintendo.net/1' });
+    expect(w.link('U2')).toMatchObject({ lastGameName: 'Animal Crossing Switch 2 Edition', lastGameIconUrl: 'https://x.nintendo.net/2' });
+    w.play('U2', null);
+    await tick();
+    expect(w.link('U2')).toMatchObject({ lastGameName: null, lastGameIconUrl: null });
+  });
   it('switches emoji mid-game', async () => {
     await tick();
     w.store.setEmoji(U1, 'g-Smash', ':mushroom:');

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, backup } from 'node:sqlite';
 import type { Cipher } from './crypto.js';
+import { artId } from './icons.js';
 import { BREAK_MS } from './sessions.js';
 import type { Game, Link, LinkPatch, LinkState, PlaySession, SessionPatch, Store, UserKey } from './types.js';
 
@@ -16,6 +17,8 @@ const COLUMNS = {
   lastRequestedEmoji: 'last_requested_emoji',
   lastEmojiUrl: 'last_emoji_url',
   lastGameId: 'last_game_id',
+  lastGameName: 'last_game_name',
+  lastGameIconUrl: 'last_game_icon_url',
   showPlaying: 'show_playing',
   showHistory: 'show_history',
   bio: 'bio',
@@ -66,6 +69,8 @@ export function openStore(path: string, cipher: Cipher): Store {
       last_requested_emoji TEXT,
       last_emoji_url TEXT,
       last_game_id TEXT,
+      last_game_name TEXT,
+      last_game_icon_url TEXT,
       show_playing INTEGER NOT NULL DEFAULT 0,
       show_history INTEGER NOT NULL DEFAULT 0,
       bio TEXT,
@@ -94,6 +99,7 @@ export function openStore(path: string, cipher: Cipher): Store {
       icon BLOB,
       last_played_at INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS art (id TEXT PRIMARY KEY, type TEXT NOT NULL, body BLOB NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS emojis (
       team_id TEXT NOT NULL,
       user_id TEXT NOT NULL,
@@ -144,6 +150,7 @@ export function openStore(path: string, cipher: Cipher): Store {
     'show_playing INTEGER NOT NULL DEFAULT 0', 'slack_name TEXT', 'slack_avatar_url TEXT',
     'show_history INTEGER NOT NULL DEFAULT 0', 'bio TEXT', 'is_public INTEGER NOT NULL DEFAULT 0',
     'default_emoji TEXT', 'default_emoji_rejected INTEGER NOT NULL DEFAULT 0', 'wording TEXT', 'last_tried TEXT', 'last_status_at INTEGER',
+    'last_game_name TEXT', 'last_game_icon_url TEXT',
   ];
   for (const column of added) {
     if (!columns.includes(column.split(' ')[0]!)) db.exec(`ALTER TABLE links ADD COLUMN ${column}`);
@@ -174,6 +181,8 @@ export function openStore(path: string, cipher: Cipher): Store {
     lastRequestedEmoji: row.last_requested_emoji as string | null,
     lastEmojiUrl: row.last_emoji_url as string | null,
     lastGameId: row.last_game_id as string | null,
+    lastGameName: row.last_game_name as string | null,
+    lastGameIconUrl: row.last_game_icon_url as string | null,
     showPlaying: row.show_playing === 1,
     showHistory: row.show_history === 1,
     bio: row.bio as string | null,
@@ -210,6 +219,7 @@ export function openStore(path: string, cipher: Cipher): Store {
 
   const byKey = db.prepare('SELECT * FROM links WHERE team_id = ? AND user_id = ?');
   const byNsaId = db.prepare('SELECT * FROM links WHERE nsa_id = ?');
+  const hasArt = (id: string) => db.prepare('SELECT 1 FROM art WHERE id = ?').get(id) !== undefined;
   const one = (row: unknown) => (row ? toLink(row as Row) : null);
 
   return {
@@ -276,6 +286,17 @@ export function openStore(path: string, cipher: Cipher): Store {
     getIcon(id) {
       const row = db.prepare('SELECT icon_type, icon FROM games WHERE id = ? AND icon IS NOT NULL').get(id);
       return row ? { type: row.icon_type as string, body: row.icon as Uint8Array } : null;
+    },
+    missingArt: () => (db.prepare('SELECT DISTINCT last_game_icon_url AS url FROM links WHERE last_game_icon_url IS NOT NULL').all() as Row[])
+      .map((row) => ({ id: artId(row.url as string), iconUrl: row.url as string }))
+      .filter(({ id }) => !hasArt(id)),
+    saveArt(id, { type, body }) {
+      db.prepare('INSERT OR REPLACE INTO art (id, type, body) VALUES (?, ?, ?)').run(id, type, body);
+    },
+    hasArt,
+    getArt(id) {
+      const row = db.prepare('SELECT type, body FROM art WHERE id = ?').get(id);
+      return row ? { type: row.type as string, body: row.body as Uint8Array } : null;
     },
     getEmojis({ teamId, userId }) {
       const rows = db.prepare('SELECT game_id, emoji, rejected FROM emojis WHERE team_id = ? AND user_id = ?').all(teamId, userId) as Row[];

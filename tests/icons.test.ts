@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { createIconFetcher } from '../src/icons.js';
+import { artId, createIconFetcher } from '../src/icons.js';
 import { world } from './fakes.js';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5, 6, 7, 8]);
@@ -37,4 +37,16 @@ it('rejects things that are not images, and retries after an hour', async () => 
   w.clock.now += 60 * 60_000;
   await run();
   expect(w.store.getIcon('g1')).not.toBeNull();
+});
+it("saves the live edition's art apart from the game's icon", async () => {
+  const edition = `${URL_}_s2`;
+  w.add('U1', { lastGameId: 'g1', lastGameIconUrl: edition });
+  w.add('U2', { lastGameId: 'g1', lastGameIconUrl: edition });
+  expect(w.store.hasArt(artId(edition))).toBe(false);
+  await run();
+  await run();
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  expect(w.store.hasArt(artId(edition))).toBe(true);
+  expect(w.store.getArt(artId(edition))).toEqual({ type: 'image/png', body: PNG });
+  expect(w.store.getIcon('g1')).toBeNull();
 });

@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
 import type { Icon, Store } from './types.js';
 
 const RETRY_AFTER = 60 * 60_000;
 const TIMEOUT_MS = 10_000;
 const MAX_BYTES = 2_000_000;
 const PER_RUN = 5;
+
+/** Names saved art by where it came from. */
+export const artId = (iconUrl: string) => createHash('sha256').update(iconUrl).digest('hex').slice(0, 32);
 
 const isNintendo = (url: URL) =>
   url.protocol === 'https:' && !url.port && /\.nintendo\.(net|com)$/.test(url.hostname);
@@ -18,12 +22,12 @@ function imageType(body: Uint8Array): string | null {
 }
 
 interface IconDeps {
-  store: Pick<Store, 'gamesWithoutIcon' | 'saveIcon'>;
+  store: Pick<Store, 'gamesWithoutIcon' | 'saveIcon' | 'missingArt' | 'saveArt'>;
   fetchImpl?: typeof fetch;
   now: () => number;
 }
 
-/** Downloads missing game icons from Nintendo. */
+/** Downloads missing game icons and edition art from Nintendo. */
 export function createIconFetcher({ store, fetchImpl = fetch, now }: IconDeps) {
   const retryAt = new Map<string, number>();
 
@@ -39,10 +43,14 @@ export function createIconFetcher({ store, fetchImpl = fetch, now }: IconDeps) {
   }
 
   return async () => {
-    const due = store.gamesWithoutIcon().filter(({ id }) => (retryAt.get(id) ?? 0) <= now()).slice(0, PER_RUN);
-    await Promise.all(due.map(async ({ id, iconUrl }) => {
+    const missing = [
+      ...store.missingArt().map((art) => ({ ...art, save: store.saveArt })),
+      ...store.gamesWithoutIcon().map((game) => ({ ...game, save: store.saveIcon })),
+    ];
+    const due = missing.filter(({ id }) => (retryAt.get(id) ?? 0) <= now()).slice(0, PER_RUN);
+    await Promise.all(due.map(async ({ id, iconUrl, save }) => {
       try {
-        store.saveIcon(id, await download(iconUrl));
+        save(id, await download(iconUrl));
         retryAt.delete(id);
       } catch (err) {
         retryAt.set(id, now() + RETRY_AFTER);

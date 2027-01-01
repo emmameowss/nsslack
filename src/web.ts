@@ -11,6 +11,7 @@ import { assets } from './assets.js';
 import { createEmojis } from './emojis.js';
 import { buildHistory, createZone } from './history.js';
 import { historyPage } from './history-page.js';
+import { artId } from './icons.js';
 import { buildProfile, cleanBio, collection, hasProfile, MAX_BIO, playingNow } from './profile.js';
 import { peoplePage, profilePage, type Settings } from './profile-page.js';
 import {
@@ -34,7 +35,7 @@ const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax'
 
 export interface WebDeps {
   config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl' | 'adminUserIds'>;
-  store: Pick<Store, 'getLink' | 'listLinks' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'getGame' | 'getHistory' | 'listPeople' | 'setApiKey' | 'deleteApiKey' | 'getApiKey' | 'markApiKeyUsed' | 'getLinkByApiKey'>;
+  store: Pick<Store, 'getLink' | 'listLinks' | 'saveSignIn' | 'listGames' | 'getIcon' | 'hasArt' | 'getArt' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'getGame' | 'getHistory' | 'listPeople' | 'setApiKey' | 'deleteApiKey' | 'getApiKey' | 'markApiKeyUsed' | 'getLinkByApiKey'>;
   slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke' | 'getStatus' | 'listEmojis'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
@@ -172,7 +173,8 @@ export function createWeb({ config, store, slack, nintendo, links, worker, lastB
     const game = status && link.lastGameId ? store.getGame(link.lastGameId) : null;
     const current = game ?? (status ? { id: '', name: titleOf(status), hasIcon: false } : null);
     const games = collection(store.getHistory(keyOf(link), 'others'), current, now());
-    return render(c, 'home', homePage(link, games, now()), { user: link, width: 'home' });
+    const art = link.lastGameIconUrl ? artId(link.lastGameIconUrl) : null;
+    return render(c, 'home', homePage(link, games, now(), art && store.hasArt(art) ? `/art/${art}` : null), { user: link, width: 'home' });
   });
 
   app.get('/slack/start', async (c) => {
@@ -415,6 +417,12 @@ export function createWeb({ config, store, slack, nintendo, links, worker, lastB
     const icon = store.getIcon(c.req.param('id'));
     if (!icon) return c.notFound();
     return c.body(new Uint8Array(icon.body), 200, { 'Content-Type': icon.type, 'Cache-Control': 'public, max-age=86400' });
+  });
+
+  app.get('/art/:id', (c) => {
+    const art = store.getArt(c.req.param('id'));
+    if (!art) return c.notFound();
+    return c.body(new Uint8Array(art.body), 200, { 'Content-Type': art.type, 'Cache-Control': 'public, max-age=86400' });
   });
 
   app.get('/api', async (c) => {

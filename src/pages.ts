@@ -187,25 +187,32 @@ const HOUR = 60 * 60_000;
 /** Short enough for a small tile. Rounds down. */
 const shortTime = (ms: number) => ms >= HOUR ? `${Math.floor(ms / HOUR)}h` : `${Math.floor(ms / 60_000)}m`;
 
-/** Names go on the first two, and on any without art. `controls` go on the first, while they're playing. */
-function homeTiles(games: Tile[], controls: Html | null): Html | string {
+/** The edition they're playing. Nulls fall back to the game's own. */
+interface Live {
+  name: string | null;
+  artUrl: string | null;
+}
+
+/** Names go on the first two, and on any without art. `controls` and `live` go on the first, while they're playing. */
+function homeTiles(games: Tile[], controls: Html | null, live: Live): Html | string {
   if (!games.length) return '';
   const isPlaying = controls !== null;
   return html`<div class="tiles n${games.length}" data-first="${games[0]!.game.id}">${games.map(({ game, allTime }, i) => {
     const time = allTime === null ? '' : shortTime(allTime);
     const detail = i ? time : [isPlaying ? 'playing now' : '', time && `${time} so far`].filter(Boolean).join(', ');
     const name = i === 0 && isPlaying
-      ? html`<h1>${game.name}</h1>`
+      ? html`<h1>${live.name ?? game.name}</h1>`
       : html`<b class="${i > 1 && game.hasIcon ? 'sr' : ''}">${game.name}</b>`;
-    return html`<div class="tile ${game.hasIcon ? 'has-art' : ''}">
-        ${game.hasIcon ? html`<img src="/games/${game.id}/icon" alt="">` : ''}
+    const artUrl = (i === 0 && isPlaying && live.artUrl) || (game.hasIcon ? `/games/${game.id}/icon` : null);
+    return html`<div class="tile ${artUrl ? 'has-art' : ''}">
+        ${artUrl ? html`<img src="${artUrl}" alt="">` : ''}
         <div class="label"><div>${name}<span>${detail}</span></div>${i === 0 && controls ? controls : ''}</div>
       </div>`;
   })}</div>`;
 }
 
 /** `games` has the current one first. */
-export function homePage(link: Link, games: Tile[], now: number): Html {
+export function homePage(link: Link, games: Tile[], now: number, artUrl: string | null): Html {
   const paused = link.state === 'paused';
   const status = shownStatus(link, now);
   const name = link.lastRequestedEmoji ?? EMOJI;
@@ -221,7 +228,7 @@ export function homePage(link: Link, games: Tile[], now: number): Html {
 
   return html`
     <div id="live" data-page="account" data-every="10">
-      ${homeTiles(games, controls)}
+      ${homeTiles(games, controls, { name: link.lastGameName, artUrl })}
       ${status
         ? ''
         : html`<div class="now">
