@@ -77,13 +77,21 @@ let unsaved = 'unsaved' in form.dataset;
 bar.hidden = !unsaved;
 form.addEventListener('input', () => { unsaved = true; bar.hidden = false; });
 form.addEventListener('submit', () => { unsaved = false; });
-// Adds the colons when you leave the field.
-form.addEventListener('change', ({ target }) => {
-  if (!target.matches('[data-emoji]')) return;
-  const name = /^:?([\\p{L}\\p{M}\\p{N}_+'-]+(?:::skin-tone-[2-6])?):?$/u.exec(target.value.trim());
-  if (name) target.value = ':' + name[1] + ':';
-  preview([target]);
-});
+const withColons = (text) => {
+  const name = /^:?([\\p{L}\\p{M}\\p{N}_+'-]+(?:::skin-tone-[2-6])?):?$/u.exec(text);
+  return name ? ':' + name[1] + ':' : text;
+};
+// Adds the colons as you type, keeping the caret before the last one.
+function addColons(input) {
+  const { value, selectionStart: caret } = input;
+  // They typed the last colon themselves, so step over ours.
+  const typedLast = value.endsWith('::') && caret === value.length - 1;
+  const next = typedLast ? value.slice(0, -1) : withColons(value);
+  if (next === value) return;
+  input.value = next;
+  const at = typedLast ? caret : Math.min(caret + (value.startsWith(':') ? 0 : 1), next.length - 1);
+  input.setSelectionRange(at, at);
+}
 addEventListener('beforeunload', (event) => { if (unsaved) event.preventDefault(); });
 
 form.addEventListener('click', async (event) => {
@@ -183,9 +191,14 @@ async function suggest(input) {
   input.parentElement.append(list);
 }
 
-form.addEventListener('input', ({ target }) => {
+let edited = false;
+form.addEventListener('input', ({ target, inputType, isComposing }) => {
   if (!target.matches('[data-emoji]')) return;
+  edited = true;
   close();
+  if (inputType?.startsWith('delete')) {
+    if (/^:+$/.test(target.value)) target.value = '';
+  } else if (!isComposing) addColons(target);
   pictureBox(target).replaceChildren();
   if (!nameOf(target)) return;
   field = target;
@@ -211,7 +224,14 @@ form.addEventListener('focusin', ({ target }) => {
   if (!target.matches('[data-emoji]')) return;
   for (const [name, value] of [['role', 'combobox'], ['aria-autocomplete', 'list'], ['aria-controls', 'suggestions'], ['aria-expanded', 'false']]) target.setAttribute(name, value);
 });
-form.addEventListener('focusout', close);
+form.addEventListener('compositionend', ({ target }) => { if (target.matches('[data-emoji]')) addColons(target); });
+form.addEventListener('focusout', ({ target }) => {
+  close();
+  if (!edited || !target.matches('[data-emoji]')) return;
+  edited = false;
+  target.value = withColons(target.value.trim());
+  preview([target]);
+});
 preview([...form.querySelectorAll('[data-emoji]')]);
 `;
 
