@@ -28,5 +28,11 @@
     "start": "node --env-file-if-exists=.env dist/src/main.js",
     "bot:login": "node --env-file-if-exists=.env dist/scripts/bot-login.js",
     "release": "node --env-file-if-exists=.env dist/scripts/release.js"
+  },
+  "overrides": {
+    "nxapi": {
+      "sharp": "0.35.6",
+      "tar": "8.2.4"
+    }
   }
 }
