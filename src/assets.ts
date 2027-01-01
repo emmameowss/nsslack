@@ -77,6 +77,12 @@ let unsaved = 'unsaved' in form.dataset;
 bar.hidden = !unsaved;
 form.addEventListener('input', () => { unsaved = true; bar.hidden = false; });
 form.addEventListener('submit', () => { unsaved = false; });
+// Adds the colons when you leave the field.
+form.addEventListener('change', ({ target }) => {
+  if (!target.matches('.input')) return;
+  const name = /^:?([\\p{L}\\p{M}\\p{N}_+'-]+(?:::skin-tone-[2-6])?):?$/u.exec(target.value.trim());
+  if (name) target.value = ':' + name[1] + ':';
+});
 addEventListener('beforeunload', (event) => { if (unsaved) event.preventDefault(); });
 
 form.addEventListener('click', async (event) => {
