@@ -647,3 +647,48 @@ describe('health for admins', () => {
     expect(w.worker.health().slackPausedUntil).toBeNull();
   });
 });
+
+describe('missing names', () => {
+  const named = { text: '', emoji: '', expiresAt: null, name: 'Robin', avatarUrl: 'https://a' };
+  const names = () => w.store.listLinks().filter((link) => link.slackName).length;
+
+  it('fills in a few each tick, whatever their state, and only once', async () => {
+    w.slack.getStatus.mockResolvedValue(named);
+    for (let i = 1; i <= 7; i++) {
+      w.add(`U${i}`, { state: i % 2 ? 'paused' : 'new' });
+      w.play(`U${i}`, null);
+    }
+    await tick();
+    expect(names()).toBe(5);
+    await tick();
+    expect(names()).toBe(7);
+    expect(w.link()).toMatchObject({ slackName: 'Robin', slackAvatarUrl: 'https://a' });
+    await tick(3);
+    expect(w.slack.getStatus).toHaveBeenCalledTimes(7);
+    expect(w.slack.setStatus).not.toHaveBeenCalled();
+  });
+  it('waits an hour after a problem, without calling it a failed update', async () => {
+    w.add('U1', { state: 'new' });
+    w.slack.getStatus.mockRejectedValueOnce(new Error('down')).mockResolvedValue(named);
+    await tick();
+    expect(w.worker.health().failedUpdates).toBe(0);
+    await tick(59);
+    expect(w.slack.getStatus).toHaveBeenCalledTimes(1);
+    await tick();
+    expect(w.link()?.slackName).toBe('Robin');
+  });
+  it('stops when Slack limits us', async () => {
+    for (const user of ['U1', 'U2', 'U3']) w.add(user, { state: 'new' });
+    w.slack.getStatus.mockRejectedValueOnce(new SlackRateLimited(5 * MIN));
+    await tick();
+    expect(w.slack.getStatus).toHaveBeenCalledTimes(1);
+  });
+  it('deletes someone who removed the app', async () => {
+    w.add('U1', { state: 'paused' });
+    w.play('U1', null);
+    w.slack.getStatus.mockRejectedValueOnce(new SlackTokenRevoked('x'));
+    await tick();
+    expect(w.link()).toBeNull();
+    expect(w.nintendo.removeFriend).toHaveBeenCalledWith('n-U1');
+  });
+});

@@ -11,6 +11,8 @@ const QUICK_FOR = 10 * MINUTE;
 const QUICK_PAUSE = 5 * MINUTE;
 const MISSES_TO_UNLINK = 3;
 const MAX_OFFLINE = 3;
+const NAMES_PER_TICK = 5;
+const NAME_RETRY = 60 * MINUTE;
 
 interface WorkerDeps {
   store: Store;
@@ -48,6 +50,8 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
   const accepting = new Set<string>();
   /** When we last recorded each person's play. */
   const checkedAt = new Map<string, number>();
+  /** When we last asked Slack for each missing name. */
+  const nameAskedAt = new Map<string, number>();
 
   async function sendAlert(message: string): Promise<boolean> {
     try {
@@ -57,6 +61,10 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
       log('Alert failed', err);
       return false;
     }
+  }
+
+  function saveName(link: Link, { name, avatarUrl }: SlackStatus) {
+    if (name) store.updateLink(link, { slackName: name, slackAvatarUrl: avatarUrl ?? null });
   }
 
   async function updateStatus(link: Link, presence: Presence) {
@@ -80,9 +88,7 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     } else if (isEmpty(current) && link.lastRequested === null) {
       store.updateLink(link, { savedText: null, savedEmoji: null, savedExpiresAt: null });
     }
-    if (current.name) {
-      store.updateLink(link, { slackName: current.name, slackAvatarUrl: current.avatarUrl ?? null });
-    }
+    saveName(link, current);
     const expiresAt = now() + STATUS_TTL_MS;
     // In case the reply gets lost, remember there's something to clear.
     store.updateLink(link, {
@@ -194,6 +200,25 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     } else if (hasStatus(link)) await links.endStatus(link);
   });
 
+  /** For people who signed in before we saved names, or when Slack didn't answer. */
+  async function findNames() {
+    const missing = store.listLinks()
+      .filter((link) => !link.slackName && now() - (nameAskedAt.get(idOf(link)) ?? -Infinity) >= NAME_RETRY)
+      .slice(0, NAMES_PER_TICK);
+    for (const key of missing) {
+      await forLink(key, async (link) => {
+        nameAskedAt.set(idOf(link), now());
+        try {
+          saveName(link, await slack.getStatus(link.slackToken));
+        } catch (err) {
+          if (err instanceof SlackRateLimited || err instanceof SlackTokenRevoked) throw err;
+          // Their status is fine, so don't count it as a failed update.
+          log('Finding a name failed', err);
+        }
+      });
+    }
+  }
+
   /** In a long outage we can't tell if they're still playing, so end it. */
   async function restoreExpired() {
     for (const link of store.listLinks()) {
@@ -301,6 +326,7 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
 
     for (const link of store.listLinks()) await updateLink(link, friends);
     await handleWaiting(friends).catch((err) => log('Friend requests failed', err));
+    await findNames();
   }
 
   return {
