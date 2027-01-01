@@ -12,7 +12,7 @@
     "@hono/node-server": "2.2.0",
     "bootstrap-icons": "1.13.2",
     "hono": "5.0.6",
-    "nxapi": "1.6.1-next.257"
+    "nxapi": "1.6.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
