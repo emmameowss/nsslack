@@ -1,5 +1,8 @@
 # nsslack
 
+<img width="3836" height="2078" alt="20270101194147@2x" src="https://github.com/user-attachments/assets/cad856bc-5176-40cf-a291-4583bebdecfc" />
+
+
 fetches whatever the hell you're playing on your switch 1/2 and sets it as your slack status (works on the hack club slack only because yeah)
 
 ## how it works
