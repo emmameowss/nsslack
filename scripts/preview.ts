@@ -62,26 +62,27 @@ setInterval(() => {
   patch({ lastRequested: link.lastRequested ? null : 'Playing Mario Kart World', lastGameId: 'g1', lastExpiresAt: Date.now() + 600_000 });
 }, 20_000);
 
-// Swatches in place of real icons. Zelda has none yet.
+// Swatches in place of real icons. The later made up ones have none.
 const games = ['Animal Crossing: New Horizons', 'Mario Kart World', 'Super Smash Bros. Ultimate', 'The Legend of Zelda: Tears of the Kingdom', 'Pokémon Violet',
   ...Array.from({ length: 70 }, (_, i) => `Made Up Game ${i + 1}`)]
-  .map((name, i) => ({ id: `g${i}`, name, hasIcon: i < 3 }));
+  .map((name, i) => ({ id: `g${i}`, name, hasIcon: i < 8 }));
 const swatch = (i: number) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="hsl(${i * 110} 60% 55%)"/></svg>`;
+  `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 4 4" preserveAspectRatio="xMidYMid slice"><rect width="4" height="4" fill="hsl(${i * 47 + 20} 50% 58%)"/><circle cx="2" cy="2" r="1" fill="hsl(${i * 47 + 20} 50% 78%)"/></svg>`;
 const hidden = new Set<string>();
 const emojis = new Map([['g2', { emoji: ':not_a_real_one:', rejected: true }]]);
 
 // Forty days of play: some past midnight, one approximate, one running.
 const HOUR = 3_600_000;
 const sample = (salt: number): HistoryData => ({
-  sessions: Array.from({ length: 40 }, (_, i) => 39 - i).filter((day) => (day * salt) % 4 !== 1).map((day, id) => {
-    const game = games[(day * salt) % 3]!;
+  sessions: Array.from({ length: 40 }, (_, i) => 39 - i).filter((day) => (day * salt) % 5 !== 1).map((day, id) => {
+    const game = games[(day * salt) % 8]!;
     const length = day === 0 ? HOUR : (20 + ((day * 37 * salt) % 170)) * 60_000;
     const startedAt = day === 0 ? Date.now() - length : new Date().setHours(0, 0, 0, 0) - day * 24 * HOUR + (17 + (day % 7)) * HOUR;
     const lastSeenAt = startedAt + length;
     return { id, game, gameId: game.id, startedAt, lastSeenAt, endedAt: day === 0 ? null : lastSeenAt, approximate: day === 2, final: false };
   }),
-  totals: new Map([['g1', { minutes: 5040, firstPlayedAt: Date.parse('2025-06-05') }]]),
+  totals: new Map([84, 61, 20, 14, 12, 9].map((hours, i) =>
+    [`g${[1, 2, 4, 0, 5, 3][i]}`, { minutes: hours * 60, firstPlayedAt: Date.parse('2025-06-05') }])),
 });
 
 const app = createWeb({
@@ -89,11 +90,6 @@ const app = createWeb({
   store: {
     getLink: ({ userId }) => userId === KEY.userId ? link : userId === 'U2' ? kim : null,
     updateLink: (_key, p) => patch(p),
-    listPlaying: () => [
-      { userId: 'U2', name: 'Kim', avatarUrl: null, game: games[1]! },
-      ...(link?.showPlaying && link.lastRequested ? [{ userId: 'U1', name: 'Robin', avatarUrl: link.slackAvatarUrl, game: games[1]! }] : []),
-      { userId: 'U3', name: 'Ash', avatarUrl: null, game: games[4]! },
-    ],
     listGames: () => games,
     getGame: (id) => games.find((g) => g.id === id) ?? null,
     listPeople: () => [

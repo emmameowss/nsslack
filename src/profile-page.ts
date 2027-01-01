@@ -1,7 +1,7 @@
 import { html } from 'hono/html';
 import { formatDuration } from './history.js';
 import { dayName, zoneUrl } from './history-page.js';
-import { avatar, card, gameIcon, liveUrl, profileUrl, type Html } from './pages.js';
+import { art, face, liveUrl, note, profileUrl, tiles, type Html } from './pages.js';
 import { MAX_BIO, type Profile } from './profile.js';
 import type { Game, Link, Person } from './types.js';
 
@@ -25,84 +25,86 @@ export interface ProfilePageOptions {
 }
 
 const gameRow = (game: Game, together: boolean, detail: string) => html`
-  <li class="d-flex align-items-center gap-3 border-top py-3">
-    ${gameIcon(game)}
-    <div class="flex-fill text-break">${game.name}
-      ${together ? html`<div class="small text-body-secondary">you both play</div>` : ''}</div>
-    <div class="small text-nowrap">${detail}</div>
+  <li class="row">
+    ${art(game)}
+    <div class="what">${game.name}${together ? html`<p class="small quiet">you both play</p>` : ''}</div>
+    <span class="nowrap small">${detail}</span>
   </li>`;
 
-const gameCards = ({ mostPlayed, recent }: Profile, today: string) => mostPlayed.length
-  ? html`
-    <div class="mt-3">${card(html`
-      <h2 class="h6">most played</h2>
-      <ul class="list-unstyled mb-0">${mostPlayed.map((g) =>
-        gameRow(g.game, g.together, `${formatDuration(g.allTime)}${g.sinceRecording ? '*' : ''}`))}</ul>
-      ${mostPlayed.some((g) => g.sinceRecording) ? html`<p class="small text-body-secondary mb-0">* only what nsslack has seen</p>` : ''}`)}</div>
-    <div class="mt-3">${card(html`
-      <h2 class="h6">recently played</h2>
-      <ul class="list-unstyled mb-0">${recent.map((g) => {
-        const isOld = Date.parse(today) - Date.parse(g.date) > YEAR_AFTER;
-        return gameRow(g.game, g.together, `${dayName(g.date, today)}${isOld ? ` ${g.date.slice(0, 4)}` : ''}`);
-      })}</ul>`)}</div>`
-  : html`<div class="mt-3">${card(html`<h2 class="h6">most played</h2><p class="mb-0 text-body-secondary">nothing yet</p>`)}</div>`;
+const gameLists = ({ mostPlayed, recent }: Profile, today: string) => mostPlayed.length
+  ? html`<div class="pair">
+      <section class="part">
+        <h2>most played</h2>
+        <ul class="rows">${mostPlayed.map((g) =>
+          gameRow(g.game, g.together, `${formatDuration(g.allTime)}${g.sinceRecording ? '*' : ''}`))}</ul>
+        ${mostPlayed.some((g) => g.sinceRecording) ? html`<p class="small quiet">* only what nsslack has seen</p>` : ''}
+      </section>
+      <section class="part">
+        <h2>recently played</h2>
+        <ul class="rows">${recent.map((g) => {
+          const isOld = Date.parse(today) - Date.parse(g.date) > YEAR_AFTER;
+          return gameRow(g.game, g.together, `${dayName(g.date, today)}${isOld ? ` ${g.date.slice(0, 4)}` : ''}`);
+        })}</ul>
+      </section>
+    </div>`
+  : html`<section class="part"><h2>most played</h2><p class="quiet">nothing here yet</p></section>`;
 
 const check = (name: string, checked: boolean, label: string, hint: string) => html`
-  <div class="form-check mb-3">
-    <input class="form-check-input" type="checkbox" id="${name}" name="${name}" ${checked ? 'checked' : ''} aria-describedby="${name}-hint">
-    <label class="form-check-label" for="${name}">${label}</label>
-    <div class="small text-body-secondary" id="${name}-hint">${hint}</div>
+  <div class="choice">
+    <input type="checkbox" id="${name}" name="${name}" ${checked ? 'checked' : ''} aria-describedby="${name}-hint">
+    <label for="${name}">${label}</label>
+    <p class="small quiet" id="${name}-hint">${hint}</p>
   </div>`;
 
-const settingsCard = ({ bio, showPlaying, showHistory, isPublic, tooLong }: NonNullable<ProfilePageOptions['settings']>) => card(html`
-  <h2 class="h6">what you share</h2>
-  <form method="post" action="/profile">
-    <label class="form-label" for="bio">bio</label>
-    <input class="form-control ${tooLong ? 'is-invalid' : ''}" id="bio" name="bio" value="${bio ?? ''}" autocomplete="off"
-      ${tooLong ? html`aria-invalid="true" aria-describedby="bio-error"` : ''}>
-    ${tooLong ? html`<div class="invalid-feedback" id="bio-error">that's too long, ${MAX_BIO} characters at most</div>` : ''}
-    <div class="mt-3">
-      ${check('playing', showPlaying, "show what i'm playing", "anyone signed in here can see your name and what you're playing. hidden games don't show up")}
-      ${check('history', showHistory, 'show my history', 'anyone signed in here can see your name, your games and exactly when you played, including everything so far. hidden games stay hidden')}
-      ${check('public', isPublic, 'make my profile public', "anyone with the link can see this page without signing in, but not exactly when you played. anything you share later shows up too. only works if you share one of those")}
+const settingsForm = ({ bio, showPlaying, showHistory, isPublic, tooLong }: NonNullable<ProfilePageOptions['settings']>) => html`
+  <form class="part stack" method="post" action="/profile">
+    <h2>what you share</h2>
+    <div>
+      <label for="bio">bio</label>
+      <input class="input" id="bio" name="bio" value="${bio ?? ''}" autocomplete="off"
+        ${tooLong ? html`aria-invalid="true" aria-describedby="bio-error"` : ''}>
+      ${tooLong ? html`<p class="error" id="bio-error">that's too long. use ${MAX_BIO} characters or fewer</p>` : ''}
     </div>
-    <button class="btn btn-primary w-100">save</button>
-  </form>`);
+    ${check('playing', showPlaying, "show what i'm playing", "anyone signed in here can see your name and what you're playing. hidden games don't show up")}
+    ${check('history', showHistory, 'show my history', 'anyone signed in here can see your name, your games and exactly when you played, including everything so far. hidden games stay hidden')}
+    ${check('public', isPublic, 'make my profile public', 'anyone with the link can see this page, but not the times you played. this includes anything you share later. you need to share at least one of the two above')}
+    <button class="btn">save changes</button>
+  </form>`;
 
 export function profilePage({ name, avatarUrl, bio, playing, profile, today, historyUrl, settings }: ProfilePageOptions): Html {
   return html`
-    ${settings?.saved ? html`<div class="alert alert-info" role="alert">saved</div>` : ''}
-    ${card(html`
-      <h1 class="h4 text-break">${avatar(avatarUrl)} ${name}</h1>
-      ${bio ? html`<p class="text-break">${bio}</p>` : ''}
-      ${playing
-        ? html`<div id="live" data-page="profile" data-every="10">${playing.game
-            ? html`<div class="d-flex align-items-center gap-3">${gameIcon(playing.game)}
-                <div class="text-break">${playing.game.name}<div class="small text-body-secondary">playing now</div></div></div>`
-            : html`<p class="mb-0 text-body-secondary">not playing anything right now</p>`}</div>
-          <script src="${liveUrl}"></script>`
-        : ''}
-      ${settings && !settings.isShared
-        ? html`<p class="mb-0 text-body-secondary">only you can see this. share something below and others can too</p>`
-        : ''}`)}
-    ${profile ? gameCards(profile, today) : ''}
-    ${historyUrl ? html`<a class="btn btn-outline-secondary w-100 mt-3" href="${historyUrl}">see full history</a>` : ''}
-    ${settings ? html`<div class="mt-3">${settingsCard(settings)}</div>` : ''}
+    ${settings?.saved ? note(html`saved`) : ''}
+    <div class="person">
+      ${face(name, avatarUrl, 'big')}
+      <div><h1>${name}</h1>${bio ? html`<p>${bio}</p>` : ''}</div>
+    </div>
+    ${settings && !settings.isShared ? html`<p class="quiet">only you can see this page. share something below to let others see it</p>` : ''}
+    ${profile ? tiles(profile.mostPlayed.map((g) => g.game)) : ''}
+    ${playing
+      ? html`<div class="part" id="live" data-page="profile" data-every="10">${playing.game
+          ? html`<p class="person">${art(playing.game)}<span>playing <b>${playing.game.name}</b> now</span></p>`
+          : html`<p class="quiet">not playing anything right now</p>`}</div>
+        <script src="${liveUrl}"></script>`
+      : ''}
+    ${profile ? gameLists(profile, today) : ''}
+    ${historyUrl ? html`<p class="part"><a href="${historyUrl}">see full history</a></p>` : ''}
+    ${settings ? settingsForm(settings) : ''}
     ${profile ? html`<script src="${zoneUrl}"></script>` : ''}`;
 }
 
 export function peoplePage(people: Person[], ownId: string): Html {
-  return card(html`
-    <h1 class="h4">people</h1>
-    <p class="small"><a href="${profileUrl(ownId)}">your profile</a></p>
+  return html`
+    <div class="head"><h1>people</h1></div>
     <div id="live" data-page="people" data-every="10">
       ${people.length
-        ? html`<ul class="list-unstyled mb-0">${people.map(({ userId, name, avatarUrl, game }) => html`
-            <li class="border-top py-3 text-break">
-              ${avatar(avatarUrl)} <a class="link-body-emphasis text-decoration-none" href="${profileUrl(userId)}">${name}</a>
-              ${game ? html`<div class="small text-body-secondary">playing ${game.name}</div>` : ''}
+        ? html`<ul class="people">${people.map(({ userId, name, avatarUrl, game }) => html`
+            <li class="row">
+              ${face(name, avatarUrl)}
+              <div class="what"><a class="plain" href="${profileUrl(userId)}"><b>${name}</b></a>
+                <p class="small quiet">${game ? `playing ${game.name}` : 'not playing'}</p></div>
+              ${game ? art(game) : ''}
             </li>`)}</ul>`
-        : html`<p class="mb-0 text-body-secondary">nobody else is sharing yet</p>`}
+        : html`<p class="quiet">nobody else is sharing yet. <a href="${profileUrl(ownId)}">choose what you share</a></p>`}
     </div>
-    <script src="${liveUrl}"></script>`);
+    <script src="${liveUrl}"></script>`;
 }

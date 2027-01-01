@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createZone } from '../src/history.js';
-import { buildProfile, cleanBio, playingNow } from '../src/profile.js';
-import type { HistoryData, Link } from '../src/types.js';
+import { buildProfile, cleanBio, collection, playingNow } from '../src/profile.js';
+import type { Game, HistoryData, Link } from '../src/types.js';
 
 const MIN = 60_000;
 const at = (iso: string) => Date.parse(iso);
@@ -73,4 +73,24 @@ it('only says what they are playing if they share it', () => {
     expect(now(patch)).toBeNull();
   }
   expect(now({}, ['g1'])).toBeNull();
+});
+
+describe('collection', () => {
+  const ids = (d: HistoryData, current: Game | null = null) => collection(d, current, NOW).map((t) => t.game.id);
+  const played = data(['a', '2027-01-01T10:00:00Z', 90], ['b', '2027-01-02T10:00:00Z', 60], ['c', '2027-01-03T10:00:00Z', 10]);
+
+  it('puts the current game first, or the last one played', () => {
+    expect(ids(played, { id: 'b', name: 'b', hasIcon: false })).toEqual(['b', 'a', 'c']);
+    expect(ids(played)).toEqual(['c', 'a', 'b']);
+  });
+  it('has the time played, if known', () => {
+    expect(collection(played, null, NOW).map((t) => t.allTime)).toEqual([10, 90, 60].map((m) => m * 60_000));
+    expect(collection(data(), { id: 'new', name: 'New', hasIcon: false }, NOW)[0]!.allTime).toBeNull();
+  });
+  it('copes with no history', () => {
+    expect(ids(data())).toEqual([]);
+    expect(ids(data(), { id: 'new', name: 'New', hasIcon: false })).toEqual(['new']);
+  });
+  it('stops at seven', () =>
+    expect(ids(data(...Array.from({ length: 9 }, (_, i) => [`g${i}`, `2027-01-0${i + 1}T10:00:00Z`, 60 - i] as [string, string, number])))).toHaveLength(7));
 });

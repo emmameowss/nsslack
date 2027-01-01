@@ -74,8 +74,7 @@ export function createWorker({ store, slack, nintendo, links, lock, alert, now }
     } else if (isEmpty(current) && link.lastRequested === null) {
       store.updateLink(link, { savedText: null, savedEmoji: null, savedExpiresAt: null });
     }
-    const latest = store.getLink(link);
-    if (current.name && (latest?.showPlaying || latest?.showHistory)) {
+    if (current.name) {
       store.updateLink(link, { slackName: current.name, slackAvatarUrl: current.avatarUrl ?? null });
     }
     const expiresAt = now() + STATUS_TTL_MS;

@@ -7,10 +7,11 @@ import { secureHeaders } from 'hono/secure-headers';
 import { assets } from './assets.js';
 import { buildHistory, createZone } from './history.js';
 import { historyPage } from './history-page.js';
-import { buildProfile, cleanBio, hasProfile, MAX_BIO, playingNow } from './profile.js';
+import { buildProfile, cleanBio, collection, hasProfile, MAX_BIO, playingNow } from './profile.js';
 import { peoplePage, profilePage, type Settings } from './profile-page.js';
 import {
-  accountPage, codePage, confirmPage, PAGE_SIZE, emojiErrors, errorPage, gamesPage, gamesUrl, layout, playingPage, messages, notices, profileUrl, signedOutPage, waitingPage, type Html,
+  codePage, confirmPage, emojiErrors, errorPage, gamesPage, gamesUrl, homePage, layout, messages, notices, PAGE_SIZE, profileUrl,
+  shownStatus, signedOutPage, switchPage, titleOf, waitingPage, type Html, type LayoutOptions,
 } from './pages.js';
 import { IMAGE_HOSTS } from './slack.js';
 import { EMOJI, normalizeEmoji } from './status.js';
@@ -28,7 +29,7 @@ const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax'
 
 export interface WebDeps {
   config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
-  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'listPlaying' | 'getGame' | 'getHistory' | 'listPeople'>;
+  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'getGame' | 'getHistory' | 'listPeople'>;
   slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke' | 'getStatus'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
@@ -44,13 +45,14 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
 
   const render = (
     c: Context, title: string, content: Html,
-    o: { status?: 200 | 400 | 403 | 404 | 422 | 429 | 500 | 502 | 503; signedIn?: boolean; refresh?: boolean } = {},
-  ) => c.html(layout({ title, sourceUrl: config.sourceUrl, signedIn: o.signedIn, refresh: o.refresh }, content), o.status ?? 200);
+    { status = 200, user = null, ...o }: Partial<Pick<LayoutOptions, 'user' | 'page' | 'width' | 'refresh'>>
+      & { status?: 200 | 400 | 403 | 404 | 422 | 429 | 500 | 502 | 503 } = {},
+  ) => c.html(layout({ title, sourceUrl: config.sourceUrl, user, ...o }, content), status);
 
-  const renderCode = (c: Context, status: 422 | 429 | 503, error: Html, code?: string) =>
-    render(c, 'friend code', codePage({ error, code }), { status, signedIn: true });
+  const renderCode = (c: Context, user: Link, status: 422 | 429 | 503, error: Html, code?: string) =>
+    render(c, 'friend code', codePage({ error, code }), { status, user });
 
-  const renderNotFound = (c: Context) => render(c, 'not found', errorPage('404', html`there's nothing here`), { status: 404 });
+  const renderNotFound = (c: Context) => render(c, 'not found', errorPage('page not found', html`check the address, or go back to the home page`), { status: 404 });
 
   function zoneOf(c: Context) {
     const theirs = createZone(getCookie(c, 'tz') ?? '');
@@ -68,7 +70,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     return render(c, name ? `${name}'s history` : 'history', historyPage({
       view, zone, zoneKnown, now: now(), owner: name, userId: owner.userId,
       basePath: isOwn ? '/history' : `/history/${encodeURIComponent(owner.userId)}`,
-    }), { signedIn: true });
+    }), { user: viewer, page: 'history', width: 'wide' });
   }
 
   /** Check they may see it first. No viewer means they're signed out. */
@@ -81,7 +83,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
           now: now(), zone, viewer: viewer && !isOwn ? store.getHistory(keyOf(viewer), 'others') : null,
         })
       : null;
-    const name = owner.slackName ?? (isOwn ? 'your profile' : 'someone');
+    const name = owner.slackName ?? (isOwn ? owner.nickname ?? 'your profile' : 'someone');
     // Public links are for people they gave it to, not search engines.
     c.header('X-Robots-Tag', 'noindex');
     return render(c, name, profilePage({
@@ -89,7 +91,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
       playing: owner.showPlaying ? { game: gameId ? store.getGame(gameId) : null } : null,
       historyUrl: !viewer || !owner.showHistory ? null : isOwn ? '/history' : `/history/${encodeURIComponent(owner.userId)}`,
       settings: isOwn ? { ...settingsOf(typed ?? owner), isShared: hasProfile(owner), tooLong: typed !== undefined, saved: saved ?? false } : null,
-    }), { signedIn: viewer !== null, status: typed ? 422 : 200 });
+    }), { user: viewer, width: 'home', status: typed ? 422 : 200 });
   }
 
   async function currentLink(c: Context): Promise<Link | null> {
@@ -144,7 +146,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
   app.use(async (c, next) => {
     c.header('Cache-Control', 'no-store');
     if (c.req.method === 'POST' && c.req.header('origin') !== origin) {
-      return render(c, 'blocked', errorPage('blocked that', html`it didn't come from this site. go back and try again`), { status: 403 });
+      return render(c, 'blocked', errorPage("that didn't work", html`the request didn't come from this site. go back and try again`), { status: 403 });
     }
     await next();
   });
@@ -159,13 +161,17 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const link = await currentLink(c);
     if (!link) {
       const notice = c.req.query('notice') ?? '';
-      return render(c, 'switch status for slack', signedOutPage(Object.hasOwn(notices, notice) ? notices[notice] : undefined));
+      return render(c, 'switch status for slack', signedOutPage(Object.hasOwn(notices, notice) ? notices[notice] : undefined), { width: 'wide' });
     }
-    if (link.state === 'new') return render(c, 'friend code', codePage(), { signedIn: true });
+    if (link.state === 'new') return render(c, 'friend code', codePage(), { user: link });
     if (link.state === 'waiting') {
-      return render(c, 'add the bot', waitingPage(await getBotCode()), { signedIn: true, refresh: true });
+      return render(c, 'add the bot', waitingPage(await getBotCode()), { user: link, refresh: true });
     }
-    return render(c, 'your account', accountPage(link, link.lastGameId ? store.getGame(link.lastGameId) : null, now()), { signedIn: true });
+    const status = shownStatus(link, now());
+    const game = status && link.lastGameId ? store.getGame(link.lastGameId) : null;
+    const current = game ?? (status ? { id: '', name: titleOf(status), hasIcon: false } : null);
+    const games = collection(store.getHistory(keyOf(link), 'others'), current, now());
+    return render(c, 'home', homePage(link, games, now()), { user: link, width: 'full' });
   });
 
   app.get('/slack/start', async (c) => {
@@ -181,23 +187,29 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const code = c.req.query('code');
     deleteCookie(c, 'state', cookieOptions);
     if (!expected || !code || c.req.query('state') !== expected) {
-      return render(c, 'sign in expired', errorPage('that sign in expired', html`go back and sign in again`), { status: 400 });
+      return render(c, 'sign in expired', errorPage('that sign in expired', html`sign in again from the home page`), { status: 400 });
     }
 
     let user: Awaited<ReturnType<SlackApi['exchangeCode']>>;
     try {
       user = await slack.exchangeCode(code);
     } catch {
-      return render(c, 'slack broke', errorPage("slack didn't sign you in", html`no idea why, try again in a minute`), { status: 502 });
+      return render(c, 'slack broke', errorPage("couldn't sign you in", html`slack didn't finish signing you in. try again`), { status: 502 });
     }
 
     const key = { teamId: user.teamId, userId: user.userId };
     if (key.teamId !== config.slackTeamId) {
       await slack.revoke(user.token).catch(() => {});
-      return render(c, 'wrong slack', errorPage('wrong slack', html`this only works on the hack club slack. pick that one when you sign in`), { status: 403 });
+      return render(c, 'wrong slack', errorPage('wrong slack', html`this only works with the Hack Club Slack. pick that one when you sign in`), { status: 403 });
     }
 
     store.saveSignIn(key, user.token);
+    try {
+      const { name, avatarUrl } = await slack.getStatus(user.token);
+      if (name) store.updateLink(key, { slackName: name, slackAvatarUrl: avatarUrl ?? null });
+    } catch {
+      // Only for the corner of the page, so sign them in anyway.
+    }
     const session = `${key.teamId}.${key.userId}.${now() + SESSION_SECONDS * 1000}`;
     await setSignedCookie(c, 'session', session, config.sessionSecret, { ...cookieOptions, maxAge: SESSION_SECONDS });
     return c.redirect('/');
@@ -209,14 +221,14 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
 
     const input = (await c.req.parseBody())['code'];
     const code = typeof input === 'string' ? input.trim().slice(0, 40) : '';
-    if (!allowLookup(link)) return renderCode(c, 429, messages.limited, code);
+    if (!allowLookup(link)) return renderCode(c, link, 429, messages.limited, code);
 
     try {
       const result = await links.lookup(keyOf(link), code);
-      if (!result.ok) return renderCode(c, 422, messages[result.reason], code);
-      return render(c, 'is this you?', confirmPage(result.user.nickname), { signedIn: true });
+      if (!result.ok) return renderCode(c, link, 422, messages[result.reason], code);
+      return render(c, 'is this you?', confirmPage(result.user.nickname), { user: link });
     } catch {
-      return renderCode(c, 503, messages.nintendoDown, code);
+      return renderCode(c, link, 503, messages.nintendoDown, code);
     }
   });
 
@@ -225,9 +237,9 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     if (link?.state !== 'new') return c.redirect('/', 303);
     try {
       const result = await links.confirm(keyOf(link));
-      return result === 'ok' ? c.redirect('/', 303) : renderCode(c, 422, messages[result]);
+      return result === 'ok' ? c.redirect('/', 303) : renderCode(c, link, 422, messages[result]);
     } catch {
-      return renderCode(c, 503, messages.nintendoDown);
+      return renderCode(c, link, 503, messages.nintendoDown);
     }
   });
 
@@ -244,11 +256,12 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     });
   }
 
-  app.get('/playing', async (c) => {
+  // Now part of the people page.
+  app.get('/playing', (c) => c.redirect('/people'));
+
+  app.get('/switch', async (c) => {
     const link = await currentLink(c);
-    if (!link) return c.redirect('/');
-    const people = store.listPlaying(link.teamId, now());
-    return render(c, 'playing now', playingPage(people, link.userId), { signedIn: true });
+    return link ? render(c, 'my switch', switchPage(link), { user: link }) : c.redirect('/');
   });
 
   app.get('/history', async (c) => {
@@ -269,7 +282,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const link = await currentLink(c);
     if (!link) return c.redirect('/');
     const people = store.listPeople(link.teamId, now()).filter((p) => p.userId !== link.userId);
-    return render(c, 'people', peoplePage(people, link.userId), { signedIn: true });
+    return render(c, 'people', peoplePage(people, link.userId), { user: link, page: 'people', width: 'wide' });
   });
 
   app.get('/people/:userId', async (c) => {
@@ -293,13 +306,12 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     }
 
     let who = {};
-    if (!shares) who = { slackName: null, slackAvatarUrl: null };
-    else if (!link.slackName) {
+    if (shares && !link.slackName) {
       try {
         const { name, avatarUrl } = await slack.getStatus(link.slackToken);
         who = { slackName: name ?? null, slackAvatarUrl: avatarUrl ?? null };
       } catch {
-        return render(c, 'slack broke', errorPage("couldn't get your name from slack", html`nothing was saved. try again in a minute`), { status: 502, signedIn: true });
+        return render(c, 'slack broke', errorPage("couldn't get your name from slack", html`nothing was saved. try again in a minute`), { status: 502, user: link });
       }
     }
     store.updateLink(keyOf(link), { bio: bio || null, ...choices, isPublic: shares && body.public === 'on', ...who });
@@ -322,7 +334,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
       return { ...game, hidden: hidden.has(game.id), emoji: choice?.emoji ?? '', error: choice?.rejected ? emojiErrors.rejected : undefined };
     });
     const saved = c.req.query('saved') === '1';
-    return render(c, 'games', gamesPage({ games, q, show, hasMore: found.length > show, saved }), { signedIn: true });
+    return render(c, 'games', gamesPage({ games, q, show, hasMore: found.length > show, saved }), { user: link, page: 'games', width: 'wide' });
   });
 
   app.post('/games', async (c) => {
@@ -354,7 +366,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     });
     const q = typeof body.q === 'string' ? body.q.slice(0, 100) : '';
     const show = showOf(body.show);
-    if (!valid) return render(c, 'games', gamesPage({ games, q, show, hasMore: false }), { status: 422, signedIn: true });
+    if (!valid) return render(c, 'games', gamesPage({ games, q, show, hasMore: false, unsaved: true }), { status: 422, user: link, page: 'games', width: 'wide' });
 
     for (const [gameId, emoji] of changes) store.setEmoji(key, gameId, emoji);
     for (const [gameId, hidden] of hiddenChanges) store.setHidden(key, gameId, hidden);
@@ -385,7 +397,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
   app.onError((err, c) => {
     // Name only: messages can include tokens.
     console.error('Request failed:', c.req.method, c.req.path, err.name);
-    return render(c, 'error', errorPage('something broke', html`try again in a minute`), { status: 500 });
+    return render(c, 'error', errorPage('something went wrong', html`try again in a minute`), { status: 500 });
   });
 
   return app;

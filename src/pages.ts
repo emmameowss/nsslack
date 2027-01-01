@@ -1,22 +1,46 @@
 import { html } from 'hono/html';
 import { assetUrl, icon } from './assets.js';
+import type { Tile } from './profile.js';
 import { EMOJI, PREFIX } from './status.js';
-import type { Game, Link, Playing } from './types.js';
+import type { Game, Link } from './types.js';
 
 export type Html = ReturnType<typeof html>;
 
-const themeUrl = assetUrl('theme.js');
 const codeUrl = assetUrl('code.js');
 export const liveUrl = assetUrl('live.js');
 const gamesJsUrl = assetUrl('games.js');
-const bootstrapUrl = assetUrl('bootstrap.css');
+const menuUrl = assetUrl('menu.js');
 const appUrl = assetUrl('app.css');
 
-interface LayoutOptions {
+const NAV = ['people', 'history', 'games'] as const;
+
+export interface LayoutOptions {
   title: string;
   sourceUrl: string;
-  signedIn?: boolean;
+  /** Null if they're signed out. */
+  user: Link | null;
+  page?: (typeof NAV)[number];
+  width?: 'form' | 'home' | 'wide' | 'full';
   refresh?: boolean;
+}
+
+export const profileUrl = (userId: string) => `/people/${encodeURIComponent(userId)}`;
+
+/** Their picture, or the first letter of their name. */
+export const face = (name: string, url: string | null, size = '') => url
+  ? html`<img class="face ${size}" src="${url}" alt="">`
+  : html`<span class="face ${size}" aria-hidden="true">${[...new Intl.Segmenter().segment(name)][0]?.segment ?? ''}</span>`;
+
+function userMenu({ userId, slackName, slackAvatarUrl, nickname }: Link): Html {
+  const name = slackName ?? nickname ?? 'you';
+  return html`<details class="menu">
+      <summary aria-label="${name}, menu">${face(name, slackAvatarUrl)}<span>${name}</span>${icon('chevron-down')}</summary>
+      <div class="pop">
+        <a href="${profileUrl(userId)}">profile</a>
+        <a href="/switch">my switch</a>
+        <form method="post" action="/sign-out"><button>sign out</button></form>
+      </div>
+    </details>`;
 }
 
 export function layout(o: LayoutOptions, content: Html): Html {
@@ -25,177 +49,200 @@ export function layout(o: LayoutOptions, content: Html): Html {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   ${o.refresh ? html`<noscript><meta http-equiv="refresh" content="15"></noscript>` : ''}
-  <title>${o.title} · nsslack</title>
-  <script src="${themeUrl}"></script>
-  <link rel="stylesheet" href="${bootstrapUrl}">
+  <title>${o.title} | nsslack</title>
   <link rel="stylesheet" href="${appUrl}">
 </head>
-<body class="bg-body-tertiary">
-  <nav class="navbar bg-body border-bottom">
-    <div class="container">
-      <a class="navbar-brand fw-medium" href="/">nsslack</a>
-      ${o.signedIn
-        ? html`<div class="d-flex flex-wrap align-items-center column-gap-3 row-gap-2 order-2 order-sm-1 ms-sm-auto me-sm-3">
-            <a class="link-body-emphasis text-decoration-none small" href="/">home</a>
-            <a class="link-body-emphasis text-decoration-none small" href="/playing">playing</a>
-            <a class="link-body-emphasis text-decoration-none small" href="/people">people</a>
-            <a class="link-body-emphasis text-decoration-none small" href="/history">history</a>
-            <a class="link-body-emphasis text-decoration-none small" href="/games">games</a>
-          </div>
-          <form class="order-1 order-sm-2" method="post" action="/sign-out">
-            <button class="btn btn-sm btn-outline-secondary">sign out</button>
-          </form>`
-        : ''}
-    </div>
-  </nav>
-  <main class="container py-4 py-sm-5">${content}</main>
-  <footer class="container py-4 text-center text-body-secondary small">
-    not made by nintendo or slack · <a class="text-reset" href="${o.sourceUrl}">source code</a>
-  </footer>
+<body>
+  <header class="top">
+    <a class="brand" href="/">nsslack</a>
+    ${o.user
+      ? html`<nav aria-label="pages">${NAV.map((page) =>
+          html`<a href="/${page}" ${page === o.page ? html`aria-current="page"` : ''}>${page}</a>`)}</nav>
+        ${userMenu(o.user)}`
+      : ''}
+  </header>
+  <main class="${o.width ?? 'form'}">${content}</main>
+  <footer>not made by nintendo or slack. <a href="${o.sourceUrl}">source code</a></footer>
+  ${o.user ? html`<script src="${menuUrl}"></script>` : ''}
 </body>
 </html>`;
 }
 
-export const card = (content: Html) =>
-  html`<div class="card shadow-sm"><div class="card-body p-4">${content}</div></div>`;
+export const note = (message: Html) => html`<p class="note" role="status">${message}</p>`;
 
-const alert = (kind: 'danger' | 'warning' | 'info', message: Html) =>
-  html`<div class="alert alert-${kind}" role="alert">${message}</div>`;
-
-const step = (n: 2 | 3) => html`<p class="text-body-secondary small mb-1">step ${n} of 3</p>`;
+const step = (n: 2 | 3) => html`<p class="step">step ${n} of 3</p>`;
 
 export const messages = {
-  invalid: html`that's not a friend code, it should look like SW-1234-5678-9012`,
-  not_found: html`nobody has that friend code, check for typos`,
-  claimed: html`someone already linked that switch. if it's yours, message whoever runs this and they'll sort it out`,
-  expired: html`you took too long, put your code in again`,
-  limited: html`too many tries, come back in an hour`,
-  nintendoDown: html`nintendo's down or something, try again in a few minutes`,
+  invalid: html`that's not a friend code. it should look like SW-1234-5678-9012`,
+  not_found: html`nobody has that friend code. check it for typos`,
+  claimed: html`someone already linked that switch. if it's yours, message whoever runs this site`,
+  expired: html`that took too long. put your code in again`,
+  limited: html`too many tries. come back in an hour`,
+  nintendoDown: html`can't reach nintendo. try again in a few minutes`,
 };
 
 export const notices: Record<string, Html> = {
   declined: html`you cancelled the slack sign in`,
-  disconnected: html`disconnected, and your data's deleted. old backups are gone within a week`,
-  stuck: html`disconnected, and your data's deleted. slack didn't answer though, so if your game status is still there, clear it yourself`,
+  disconnected: html`you're disconnected and your data is deleted. backups are gone within a week`,
+  stuck: html`you're disconnected and your data is deleted. slack didn't answer, so if your game status is still there, clear it yourself`,
 };
+
+/** Games as one picture. The first is the biggest. */
+export const tiles = (games: Game[]) => games.length
+  ? html`<div class="tiles n${games.length}" data-first="${games[0]!.id}">${games.map(({ id, name, hasIcon }) => hasIcon
+      ? html`<img src="/games/${id}/icon" alt="${name}">`
+      : html`<span>${name}</span>`)}</div>`
+  : '';
+
+/** Small art for lists. */
+export const art = ({ id, hasIcon }: Pick<Game, 'id' | 'hasIcon'>) => hasIcon
+  ? html`<img class="art" src="/games/${id}/icon" alt="" loading="lazy">`
+  : html`<span class="art">${icon('controller')}</span>`;
 
 export function signedOutPage(notice?: Html): Html {
   return html`
-    ${notice ? alert('info', notice) : ''}
-    <h1 class="h2 fw-medium">your switch game, on slack</h1>
-    <p class="lead">sets your slack status to whatever you're playing on your switch</p>
-    <a class="btn btn-primary btn-lg w-100 mb-4" href="/slack/start">${icon('slack')} sign in with slack</a>
-    ${card(html`
-      <h2 class="h6">how to set it up</h2>
-      <ol class="mb-3 ps-3">
+    ${notice ? note(notice) : ''}
+    <div class="hero">
+      <div class="stack">
+        <h1>show your switch game as your slack status</h1>
+        <p>it changes when you start a game, and puts your old status back when you stop.</p>
+        <p><a class="btn" href="/slack/start">sign in with slack</a></p>
+        <p class="quiet">only for the Hack Club Slack. you don't need your nintendo password.</p>
+      </div>
+      <div class="tiles n5" aria-hidden="true"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i><i class="c5"></i></div>
+    </div>
+    <div class="part">
+      <h2>how to set it up</h2>
+      <ol>
         <li>sign in with slack</li>
         <li>put in your switch friend code</li>
         <li>add the bot as a friend on your switch</li>
       </ol>
-      <p class="mb-0 text-body-secondary small">no nintendo password needed. if you already have a status, you'll get it back when you stop playing</p>
-    `)}`;
+    </div>`;
 }
 
 export function codePage(o: { error?: Html; code?: string } = {}): Html {
-  return card(html`
+  return html`
     ${step(2)}
-    <h1 class="h4">what's your friend code?</h1>
-    <p>click your profile picture on your switch, it's the thing that starts with SW</p>
-    <form method="post" action="/link/lookup">
-      <label class="form-label" for="code">friend code</label>
-      <input class="form-control form-control-lg ${o.error ? 'is-invalid' : ''}" id="code" name="code"
-        value="${o.code ?? ''}" placeholder="SW-0000-0000-0000" maxlength="40" inputmode="numeric" autocomplete="off" required autofocus
-        ${o.error ? html`aria-invalid="true" aria-describedby="code-error"` : ''}>
-      ${o.error ? html`<div class="invalid-feedback" id="code-error">${o.error}</div>` : ''}
-      <button class="btn btn-primary w-100 mt-3">next</button>
+    <form class="stack" method="post" action="/link/lookup">
+      <h1><label for="code">what's your friend code?</label></h1>
+      <p id="code-help">on your switch, open your profile. the code starts with SW.</p>
+      <div>
+        <input class="input code" id="code" name="code"
+          value="${o.code ?? ''}" placeholder="SW-0000-0000-0000" maxlength="40" inputmode="numeric" autocomplete="off" required autofocus
+          aria-describedby="code-help${o.error ? ' code-error' : ''}" ${o.error ? html`aria-invalid="true"` : ''}>
+        ${o.error ? html`<p class="error" id="code-error">${o.error}</p>` : ''}
+      </div>
+      <button class="btn">next</button>
     </form>
-    <script src="${codeUrl}"></script>`);
+    <script src="${codeUrl}"></script>`;
 }
 
 export function confirmPage(nickname: string): Html {
-  return card(html`
+  return html`
     ${step(2)}
-    <h1 class="h4">is this you?</h1>
-    <p class="fs-3 fw-medium text-break my-3">${nickname}</p>
-    <form method="post" action="/link/confirm">
-      <button class="btn btn-primary w-100">yep</button>
-    </form>
-    <a class="btn btn-link w-100 mt-2" href="/">nope, wrong code</a>`);
+    <div class="stack">
+      <h1>is this you?</h1>
+      <p class="botcode">${nickname}</p>
+      <form class="find" method="post" action="/link/confirm">
+        <button class="btn">yes, that's me</button>
+        <a class="btn second" href="/">no, go back</a>
+      </form>
+    </div>`;
 }
 
 export function waitingPage(botCode: string | null): Html {
-  return card(html`
+  return html`
     <div id="live" data-page="waiting" data-every="3">
-    ${step(3)}
-    <h1 class="h4">add the bot as a friend</h1>
-    ${botCode
-      ? html`<p class="code font-monospace fw-medium text-center border rounded bg-body-tertiary py-3 my-3">SW-${botCode}</p>`
-      : alert('warning', html`nintendo's down or something. the bot's friend code will show up here once it's back`)}
-    <ol class="ps-3">
-      <li>click your profile picture on your switch</li>
-      <li>go to <strong>Add Friend</strong>, then <strong>Search with Friend Code</strong></li>
-      <li>type in that code and send the request</li>
-    </ol>
-    <p class="d-flex align-items-center gap-2" role="status">
-      <span class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></span>
-      waiting for your request, no need to refresh
-    </p>
-    <p class="text-body-secondary small">sent one before getting to this page? cancel it and send it again, old ones don't count</p>
-    <form method="post" action="/link/cancel">
-      <button class="btn btn-outline-secondary w-100">use a different code</button>
-    </form>
+      ${step(3)}
+      <div class="stack">
+        <h1>add the bot as a friend</h1>
+        ${botCode
+          ? html`<p class="botcode">SW-${botCode}</p>`
+          : html`<p class="error">can't reach nintendo. the bot's friend code shows up here once it's back</p>`}
+        <ol>
+          <li>open your profile on your switch</li>
+          <li>go to <strong>Add Friend</strong>, then <strong>Search with Friend Code</strong></li>
+          <li>type in the code above and send the request</li>
+        </ol>
+        <p role="status">waiting for your friend request. this page updates by itself.</p>
+        <p class="quiet">if you sent a request before opening this page, cancel it and send a new one.</p>
+        <form method="post" action="/link/cancel"><button class="btn second">use a different code</button></form>
+      </div>
     </div>
-    <script src="${liveUrl}"></script>`);
+    <script src="${liveUrl}"></script>`;
 }
 
-export function accountPage(link: Link, game: Game | null, now: number): Html {
+/** What Slack is showing for them, if we set it. */
+export const shownStatus = (link: Link, now: number) =>
+  link.state !== 'paused' && link.lastRequested && (link.lastExpiresAt ?? 0) > now ? link.lastRequested : null;
+export const titleOf = (status: string) => status.slice(PREFIX.length);
+
+const HOUR = 60 * 60_000;
+/** Short enough for a small tile. Rounds down. */
+const shortTime = (ms: number) => ms >= HOUR ? `${Math.floor(ms / HOUR)}h` : `${Math.floor(ms / 60_000)}m`;
+
+/** Names go on the first two, and on any without art. */
+function homeTiles(games: Tile[], isPlaying: boolean): Html | string {
+  if (!games.length) return '';
+  return html`<div class="tiles n${games.length}" data-first="${games[0]!.game.id}">${games.map(({ game, allTime }, i) => {
+    const time = allTime === null ? '' : shortTime(allTime);
+    const detail = i ? time : [isPlaying ? 'playing now' : '', time && `${time} so far`].filter(Boolean).join(', ');
+    const name = i === 0 && isPlaying
+      ? html`<h1>${game.name}</h1>`
+      : html`<b class="${i > 1 && game.hasIcon ? 'sr' : ''}">${game.name}</b>`;
+    return html`<div class="tile ${game.hasIcon ? 'has-art' : ''}">
+        ${game.hasIcon ? html`<img src="/games/${game.id}/icon" alt="">` : ''}
+        <div class="label">${name}<span>${detail}</span></div>
+      </div>`;
+  })}</div>`;
+}
+
+/** `games` has the current one first. */
+export function homePage(link: Link, games: Tile[], now: number): Html {
   const paused = link.state === 'paused';
-  const status = !paused && link.lastRequested && (link.lastExpiresAt ?? 0) > now ? link.lastRequested : null;
+  const status = shownStatus(link, now);
   const name = link.lastRequestedEmoji ?? EMOJI;
   const emoji = name === EMOJI
     ? '🎮'
     : link.lastEmojiUrl ? html`<img class="emoji" src="${link.lastEmojiUrl}" alt="${name}" title="${name}">` : name;
-  const title = game?.name ?? status?.slice(PREFIX.length) ?? '';
 
   return html`
-    ${card(html`
-      <div id="live" data-page="account" data-every="10">
-        <div class="d-flex justify-content-between align-items-center mb-4">
-          <span class="small text-body-secondary"><span class="dot ${paused ? '' : 'dot-on'}"></span>${paused ? 'paused' : 'connected'}</span>
-          <form method="post" action="${paused ? '/resume' : '/pause'}">
-            <button class="btn btn-sm ${paused ? 'btn-primary' : 'btn-outline-secondary'}">
-              ${paused ? icon('play-fill') : icon('pause-fill')} ${paused ? 'resume' : 'pause'}
-            </button>
-          </form>
+    <div id="live" data-page="account" data-every="10">
+      ${homeTiles(games, status !== null)}
+      <div class="now">
+        ${paused
+          ? html`<h1>paused</h1><p class="quiet">your slack status won't change until you resume</p>`
+          : status
+            ? html`<p>slack says ${emoji} ${status}</p>`
+            : html`<h1>not playing anything</h1>
+              <p class="quiet">start a game and it shows up here within a minute. if it doesn't, let friends see your online status in your switch settings</p>`}
+        <div class="actions">
+          ${status ? html`<a class="btn second" href="${gamesUrl(games[0]?.game.name ?? titleOf(status), PAGE_SIZE)}">change emoji</a>` : ''}
+          <form method="post" action="${paused ? '/resume' : '/pause'}"><button class="btn">${paused ? 'resume' : 'pause'}</button></form>
         </div>
-        <div class="now">
-          ${gameIcon(status && game ? game : { id: '', hasIcon: false }, paused ? 'pause-fill' : 'controller')}
-          <div>
-            ${paused
-              ? html`<h1 class="h4">taking a break</h1><p class="mb-0 text-body-secondary">your status won't change until you resume</p>`
-              : status
-                ? html`<h1 class="h3 text-break">${title}</h1>
-                  <p class="mb-0 small text-body-secondary">on slack</p>
-                  <p class="mb-0 text-break">${emoji} ${status}</p>`
-                : html`<h1 class="h4">not playing anything</h1>
-                  <p class="mb-0 text-body-secondary">start a game and it'll show up here in a minute. if it doesn't, make sure friends can see your online status in your switch settings</p>`}
-          </div>
-        </div>
-        ${status ? html`<a class="btn btn-outline-primary w-100 mt-4" href="${gamesUrl(title, PAGE_SIZE)}">change emoji</a>` : ''}
       </div>
-      <script src="${liveUrl}"></script>`)}
-    <div class="mt-3">${card(html`
-      <h2 class="h6 text-body-secondary">your switch</h2>
-      <p class="mb-0 text-break">${link.nickname ?? 'no name'}
-        ${link.codeLast4 ? html`<span class="text-body-secondary small">· friend code ending in ${link.codeLast4}</span>` : ''}</p>
-      <details class="mt-3">
-        <summary class="text-danger small">disconnect</summary>
-        <p class="mt-2">takes your game off slack, unfriends the bot and deletes your data, including your history</p>
-        <form method="post" action="/disconnect">
-          <button class="btn btn-danger w-100">disconnect</button>
-        </form>
-      </details>`)}</div>`;
+      ${games.some((g) => g.sinceRecording) ? html`<p class="small quiet part">some times only count what nsslack has seen</p>` : ''}
+    </div>
+    <script src="${liveUrl}"></script>`;
+}
+
+export function switchPage({ nickname, codeLast4 }: Link): Html {
+  return html`
+    <h1>my switch</h1>
+    <dl class="facts part">
+      <dt>name</dt><dd>${nickname ?? 'not linked yet'}</dd>
+      ${codeLast4 ? html`<dt>friend code ends in</dt><dd>${codeLast4}</dd>` : ''}
+    </dl>
+    <details class="part">
+      <summary class="danger">disconnect</summary>
+      <div class="stack">
+        <p>this takes your game off slack, unfriends the bot and deletes your data, including your history. you can't undo it.</p>
+        <form method="post" action="/disconnect"><button class="btn delete">disconnect and delete my data</button></form>
+      </div>
+    </details>`;
 }
 
 export const PAGE_SIZE = 30;
@@ -211,54 +258,21 @@ export interface GameRow {
 
 export const emojiErrors = {
   invalid: html`use its slack name, like :mushroom:`,
-  rejected: html`slack doesn't have that emoji, so you got the controller`,
+  rejected: html`slack doesn't have that emoji, so it shows the controller`,
 };
-
-export const gameIcon = ({ id, hasIcon }: Pick<Game, 'id' | 'hasIcon'>, fallback = 'controller') => hasIcon
-  ? html`<img class="game-icon rounded" src="/games/${id}/icon" alt="" loading="lazy">`
-  : html`<span class="game-icon rounded bg-body-tertiary border text-body-secondary">${icon(fallback)}</span>`;
-
-export const avatar = (url: string | null) => url ? html`<img class="avatar rounded" src="${url}" alt="">` : '';
-export const profileUrl = (userId: string) => `/people/${encodeURIComponent(userId)}`;
-
-export function playingPage(people: Playing[], ownId: string): Html {
-  const person = ({ userId, name, avatarUrl, game }: Playing) => html`
-    <li class="d-flex align-items-center gap-3 border-top py-3">
-      ${gameIcon(game)}
-      <div class="text-break">
-        <div>${avatar(avatarUrl)} <a class="link-body-emphasis text-decoration-none" href="${profileUrl(userId)}">${name}</a></div>
-        <div class="small text-body-secondary">${game.name}</div>
-      </div>
-    </li>`;
-
-  return card(html`
-    <h1 class="h4">playing now</h1>
-    <div id="live" data-page="playing" data-every="10">
-      ${people.length
-        ? html`<ul class="list-unstyled mb-0">${people.map(person)}</ul>`
-        : html`<p class="text-body-secondary">nobody right now, or they're not showing it</p>`}
-    </div>
-    <p class="small border-top pt-3 mb-0"><a href="${profileUrl(ownId)}">choose what you share</a></p>
-    <script src="${liveUrl}"></script>`);
-}
 
 function gameRow({ id, name, hasIcon, hidden, emoji, error }: GameRow): Html {
   return html`
-    <li class="game border-top py-3">
-      ${gameIcon({ id, hasIcon })}
-      <div>
-        <label class="text-break" for="e-${id}">${name}</label>
-        <div class="form-check small text-body-secondary mb-0">
-          <input class="form-check-input" type="checkbox" id="h-${id}" name="h-${id}" ${hidden ? 'checked' : ''}>
-          <label class="form-check-label" for="h-${id}">hide<span class="visually-hidden"> ${name}</span></label>
-        </div>
-      </div>
-      <div class="game-emoji">
-        <input class="form-control ${error ? 'is-invalid' : ''}" id="e-${id}" name="e-${id}" value="${emoji}"
+    <li class="game">
+      ${art({ id, hasIcon })}
+      <label for="e-${id}">${name}</label>
+      <div class="set">
+        <input class="input" id="e-${id}" name="e-${id}" value="${emoji}"
           placeholder="${EMOJI}" maxlength="130" autocomplete="off" autocapitalize="none" spellcheck="false"
           ${error ? html`aria-invalid="true" aria-describedby="error-${id}"` : ''}>
-        ${error ? html`<div class="invalid-feedback" id="error-${id}">${error}</div>` : ''}
+        ${error ? html`<p class="error" id="error-${id}">${error}</p>` : ''}
       </div>
+      <label class="hide" for="h-${id}"><input type="checkbox" id="h-${id}" name="h-${id}" ${hidden ? 'checked' : ''}> hide<span class="sr"> ${name}</span></label>
     </li>`;
 }
 
@@ -268,6 +282,8 @@ interface GamesView {
   show: number;
   hasMore: boolean;
   saved?: boolean;
+  /** What's shown hasn't been saved. */
+  unsaved?: boolean;
 }
 
 /** Link back to the same search, showing this many. */
@@ -279,36 +295,38 @@ export function gamesUrl(q: string, show: number, saved = false): string {
   return params.size ? `/games?${params}` : '/games';
 }
 
-export function gamesPage({ games, q, show, hasMore, saved }: GamesView): Html {
+export function gamesPage({ games, q, show, hasMore, saved, unsaved }: GamesView): Html {
   return html`
-    ${saved ? alert('info', html`saved. if you're playing right now, give it a minute`) : ''}
-    ${card(html`
-      <h1 class="h4">game emojis</h1>
-      <p>pick an emoji for each game and it'll show on slack instead of the controller. custom ones work too, just use the name. hidden games never show up in your status, and aren't saved in your history</p>
+    ${saved ? note(html`saved. if you're playing now, slack catches up within a minute`) : ''}
+    <div class="head">
+      <h1>games</h1>
       ${games.length || q
-        ? html`<form class="input-group mb-3" method="get" action="/games" role="search">
-            <input class="form-control" type="search" name="q" value="${q}" placeholder="find a game" aria-label="find a game" maxlength="100">
-            <button class="btn btn-outline-secondary">search</button>
+        ? html`<form class="find" method="get" action="/games" role="search">
+            <input class="input" type="search" name="q" value="${q}" placeholder="find a game" aria-label="find a game" maxlength="100">
+            <button class="btn second">search</button>
           </form>`
         : ''}
-      ${games.length
-        ? html`<form id="games" method="post" action="/games">
-            <input type="hidden" name="q" value="${q}">
-            <input type="hidden" name="show" value="${show}">
-            <ul class="list-unstyled mb-0">${games.map(gameRow)}</ul>
-            ${hasMore ? html`<a class="btn btn-outline-secondary w-100" id="more" href="${gamesUrl(q, show + PAGE_SIZE)}">show more</a>` : ''}
-            <button class="btn btn-primary w-100 mt-3">save</button>
-          </form>
-          <script src="${gamesJsUrl}"></script>`
-        : q
-          ? html`<p class="mb-0">nothing called "${q}". <a href="/games">see all games</a></p>`
-          : html`<p class="mb-0 text-body-secondary">no games yet. play something and it'll show up here</p>`}
-    `)}`;
+    </div>
+    ${games.length
+      ? html`<p>choose the emoji slack shows for each game. hidden games stay out of your status and history.</p>
+        <form class="part" id="games" method="post" action="/games" ${unsaved ? 'data-unsaved' : ''}>
+          <input type="hidden" name="q" value="${q}">
+          <input type="hidden" name="show" value="${show}">
+          <ul class="rows">${games.map(gameRow)}</ul>
+          ${hasMore ? html`<a class="btn second more" id="more" href="${gamesUrl(q, show + PAGE_SIZE)}">show more</a>` : ''}
+          <div class="savebar" id="savebar"><button class="btn">save changes</button></div>
+        </form>
+        <script src="${gamesJsUrl}"></script>`
+      : q
+        ? html`<p>nothing called "${q}". <a href="/games">see all games</a></p>`
+        : html`<p class="quiet">no games yet. they show up after someone plays them</p>`}`;
 }
 
 export function errorPage(title: string, message: Html): Html {
-  return card(html`
-    <h1 class="h4">${title}</h1>
-    <p>${message}</p>
-    <a class="btn btn-primary" href="/">go back</a>`);
+  return html`
+    <div class="stack">
+      <h1>${title}</h1>
+      <p>${message}</p>
+      <p><a class="btn" href="/">go to the home page</a></p>
+    </div>`;
 }

@@ -77,7 +77,7 @@ export interface HistoryView {
   /** Compared with the week before, up to the same point if this week isn't over. Null if we weren't recording for all of it. */
   change: number | null;
   /** Monday to Sunday. Sessions are under the day they started, newest first. */
-  days: { date: string; total: number; sessions: SessionView[] }[];
+  days: { date: string; total: number; sessions: SessionView[]; games: { game: Game; total: number }[] }[];
   games: { game: Game; week: number; allTime: number; sinceRecording: boolean }[];
   trends: { fromHour: number; toHour: number; longest: number; average: number } | null;
   /** Set when showing a single game. */
@@ -165,7 +165,8 @@ export function buildHistory(
   const total = playedIn(sessions, start, end);
   const compareTo = isCurrent ? zone.startOf(addDays(today, -7)) + now - zone.startOf(today) : start;
 
-  const games = [...groupByGame(sessions)].map(([id, played]) => ({
+  const byGame = groupByGame(sessions);
+  const games = [...byGame].map(([id, played]) => ({
     game: played[0]!.game,
     week: playedIn(played, start, end),
     ...allTimeOf(played, data.totals.get(id)),
@@ -185,6 +186,8 @@ export function buildHistory(
       return {
         date, total: playedIn(sessions, from, to),
         sessions: sessions.filter((s) => s.startedAt >= from && s.startedAt < to).reverse(),
+        games: [...byGame.values()].map((played) => ({ game: played[0]!.game, total: playedIn(played, from, to) }))
+          .filter((g) => g.total > 0).sort((a, b) => b.total - a.total),
       };
     }),
     games,

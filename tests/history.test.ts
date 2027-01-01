@@ -42,7 +42,11 @@ describe('buildHistory', () => {
     expect(days.map((d) => d.total / MIN)).toEqual([0, 0, 30, 60, 0, 0, 0]);
     expect(days.map((d) => d.sessions.length)).toEqual([0, 0, 1, 0, 0, 0, 0]);
     expect(total).toBe(90 * MIN);
+    expect(days.map((d) => d.games.map((g) => g.total / MIN))).toEqual([[], [], [30], [60], [], [], []]);
   });
+  it("puts a day's longest game first", () =>
+    expect(build(data(['a', '2027-01-13T10:00:00Z', 5], ['b', '2027-01-13T12:00:00Z', 9], ['a', '2027-01-13T14:00:00Z', 5])).days[2]!.games
+      .map((g) => [g.game.id, g.total / MIN])).toEqual([['a', 10], ['b', 9]]));
   it("uses the viewer's days", () =>
     expect(build(data(['a', '2027-01-13T23:30:00Z', 10]), { zone: 'Asia/Tokyo' }).days[3]!.total).toBe(10 * MIN));
   it('compares with the same point last week', () => {

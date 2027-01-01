@@ -154,30 +154,6 @@ describe('games', () => {
   });
 });
 
-it('lists only people who are playing and want to be shown', () => {
-  const store = openStore(':memory:', cipher);
-  store.saveGame({ id: 'g1', name: 'Smash', iconUrl: null }, 1);
-  store.saveGame({ id: 'g2', name: 'ARMS', iconUrl: null }, 1);
-  const playing = { state: 'connected', showPlaying: true, slackName: 'Robin', lastGameId: 'g1', lastExpiresAt: 100 } as const;
-  const add = (userId: string, patch = {}) => {
-    store.saveSignIn({ teamId: 'T1', userId }, 'x');
-    store.updateLink({ teamId: 'T1', userId }, { ...playing, ...patch });
-  };
-  add('yes');
-  add('also', { lastGameId: 'g2', slackAvatarUrl: 'https://a' });
-  add('no', { showPlaying: false });
-  add('paused', { state: 'paused' });
-  add('stopped', { lastGameId: null });
-  add('expired', { lastExpiresAt: 50 });
-  add('hidden');
-  store.setHidden({ teamId: 'T1', userId: 'hidden' }, 'g1', true);
-  expect(store.listPlaying('T1', 50)).toEqual([
-    { userId: 'also', name: 'Robin', avatarUrl: 'https://a', game: { id: 'g2', name: 'ARMS', hasIcon: false } },
-    { userId: 'yes', name: 'Robin', avatarUrl: null, game: { id: 'g1', name: 'Smash', hasIcon: false } },
-  ]);
-  expect(store.listPlaying('T2', 50)).toEqual([]);
-});
-
 it('lists everyone with a profile, people playing first', () => {
   const store = openStore(':memory:', cipher);
   const game = { id: 'g1', name: 'Smash', hasIcon: false };

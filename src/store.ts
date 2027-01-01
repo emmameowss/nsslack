@@ -212,13 +212,6 @@ export function openStore(path: string, cipher: Cipher): Store {
         db.prepare(`DELETE FROM ${table} WHERE team_id = ? AND user_id = ?`).run(teamId, userId);
       }
     },
-    listPlaying(teamId, now) {
-      const rows = db.prepare(`SELECT user_id, slack_name, slack_avatar_url, id, name, icon IS NOT NULL AS has_icon
-        FROM links JOIN games ON id = last_game_id
-        WHERE ${IS_SHOWN_PLAYING} AND team_id = ?
-        ORDER BY name COLLATE NOCASE, slack_name COLLATE NOCASE`).all(now, teamId) as Row[];
-      return rows.map((row) => ({ ...toPerson(row), game: toGame(row) }));
-    },
     listPeople(teamId, now) {
       const rows = db.prepare(`SELECT user_id, slack_name, slack_avatar_url, id, name, icon IS NOT NULL AS has_icon
         FROM links LEFT JOIN games ON id = last_game_id AND ${IS_SHOWN_PLAYING}

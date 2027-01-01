@@ -39,7 +39,7 @@ export interface Link extends UserKey {
   bio: string | null;
   /** Their profile opens without signing in, if they share anything. */
   isPublic: boolean;
-  /** Only kept while they show one of those. */
+  /** Others only see these if they share something. */
   slackName: string | null;
   slackAvatarUrl: string | null;
   /** What Slack stored, which can differ. */
@@ -79,13 +79,6 @@ export interface Game {
   hasIcon: boolean;
 }
 
-export interface Playing {
-  userId: string;
-  name: string;
-  avatarUrl: string | null;
-  game: Game;
-}
-
 export interface GameTotal {
   /** Null if Nintendo didn't say. */
   minutes: number | null;
@@ -117,8 +110,6 @@ export interface Store {
   updateLink(key: UserKey, patch: LinkPatch): void;
   /** Also deletes their emojis, hidden games and history. */
   deleteLink(key: UserKey): void;
-  /** People playing now who chose to be shown, by game. */
-  listPlaying(teamId: string, now: number): Playing[];
   saveGame(game: SeenGame, playedAt: number): void;
   /** Last played first. */
   listGames(): Game[];
