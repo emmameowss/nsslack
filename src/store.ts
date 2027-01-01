@@ -118,6 +118,14 @@ export function openStore(path: string, cipher: Cipher): Store {
       first_played_at INTEGER,
       PRIMARY KEY (team_id, user_id, game_id)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS api_keys (
+      team_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      hash TEXT NOT NULL UNIQUE,
+      created_at INTEGER NOT NULL,
+      last_used_at INTEGER,
+      PRIMARY KEY (team_id, user_id)
+    ) STRICT;
   `);
   // Added after launch.
   const columns = db.prepare("SELECT name FROM pragma_table_info('links')").all().map((row) => row.name);
@@ -208,10 +216,24 @@ export function openStore(path: string, cipher: Cipher): Store {
         .run(...entries.map(([, value]) => value), teamId, userId);
     },
     deleteLink({ teamId, userId }) {
-      for (const table of ['emojis', 'hidden_games', 'play_sessions', 'game_totals', 'links']) {
+      for (const table of ['emojis', 'hidden_games', 'play_sessions', 'game_totals', 'api_keys', 'links']) {
         db.prepare(`DELETE FROM ${table} WHERE team_id = ? AND user_id = ?`).run(teamId, userId);
       }
     },
+    setApiKey({ teamId, userId }, hash, now) {
+      db.prepare('INSERT OR REPLACE INTO api_keys (team_id, user_id, hash, created_at) VALUES (?, ?, ?, ?)').run(teamId, userId, hash, now);
+    },
+    deleteApiKey({ teamId, userId }) {
+      db.prepare('DELETE FROM api_keys WHERE team_id = ? AND user_id = ?').run(teamId, userId);
+    },
+    getApiKey({ teamId, userId }) {
+      const row = db.prepare('SELECT created_at, last_used_at FROM api_keys WHERE team_id = ? AND user_id = ?').get(teamId, userId);
+      return row ? { createdAt: row.created_at as number, lastUsedAt: row.last_used_at as number | null } : null;
+    },
+    markApiKeyUsed({ teamId, userId }, now) {
+      db.prepare('UPDATE api_keys SET last_used_at = ? WHERE team_id = ? AND user_id = ?').run(now, teamId, userId);
+    },
+    getLinkByApiKey: (hash) => one(db.prepare('SELECT links.* FROM links JOIN api_keys USING (team_id, user_id) WHERE hash = ?').get(hash)),
     listPeople(teamId, now) {
       const rows = db.prepare(`SELECT user_id, slack_name, slack_avatar_url, id, name, icon IS NOT NULL AS has_icon
         FROM links LEFT JOIN games ON id = last_game_id AND ${IS_SHOWN_PLAYING}

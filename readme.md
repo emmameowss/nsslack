@@ -12,3 +12,16 @@ you add a bot as a friend on your switch. every minute it checks what its friend
 it also keeps a history of what you played and when. only you can see it unless you share it, and it's deleted when you disconnect
 
 if you share what you're playing or your history, you get a profile with your most played games. only people signed in can see it, unless you make it public
+
+## api
+
+make a key on the api page (in the menu under your name), then use it to read everything nsslack has about you, except your slack token. it's read only
+
+```sh
+curl -H "Authorization: Bearer YOUR_KEY" https://your-nsslack-site/api/me
+```
+
+- `/api/me`: your account, status, profile and game settings
+- `/api/me/history`: your play times and every session, including hidden games
+
+you can make up to 60 requests a minute

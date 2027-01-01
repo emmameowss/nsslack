@@ -1,6 +1,6 @@
 // Local preview with fake Slack and Nintendo. Try codes starting 0000, 1111 or 2222 for errors.
 import { serve } from '@hono/node-server';
-import type { HistoryData, Link, Links, UserKey } from '../src/types.js';
+import type { ApiKeyInfo, HistoryData, Link, Links, UserKey } from '../src/types.js';
 import { createWeb } from '../src/web.js';
 
 const port = 3000;
@@ -8,6 +8,7 @@ const baseUrl = `http://localhost:${port}`;
 const KEY: UserKey = { teamId: 'T1', userId: 'U1' };
 
 let link: Link | null = null;
+let apiKey: (ApiKeyInfo & { hash: string }) | null = null;
 let accept: NodeJS.Timeout | undefined;
 
 const patch = (p: Partial<Link>) => {
@@ -52,6 +53,7 @@ const links: Omit<Links, 'endStatus'> = {
   },
   async disconnect() {
     link = null;
+    apiKey = null;
     return true;
   },
 };
@@ -96,6 +98,13 @@ const app = createWeb({
   store: {
     getLink: ({ userId }) => userId === KEY.userId ? link : userId === 'U2' ? kim : null,
     updateLink: (_key, p) => patch(p),
+    setApiKey: (_key, hash, now) => void (apiKey = { hash, createdAt: now, lastUsedAt: null }),
+    deleteApiKey: () => void (apiKey = null),
+    getApiKey: () => apiKey,
+    markApiKeyUsed: (_key, now) => {
+      if (apiKey) apiKey.lastUsedAt = now;
+    },
+    getLinkByApiKey: (hash) => hash === apiKey?.hash ? link : null,
     listGames: () => games,
     getGame: (id) => games.find((g) => g.id === id) ?? null,
     listPeople: () => [

@@ -231,4 +231,24 @@ describe('history', () => {
     expect(store.getHistory(B, 'owner')).toMatchObject({ sessions: [{ gameId: 'g1' }] });
     expect(store.getHistory(B, 'owner').totals.size).toBe(1);
   });
+  it('keeps one api key each, and deletes it with the link', () => {
+    const store = openStore(':memory:', cipher);
+    store.saveSignIn(A, 'x');
+    store.saveSignIn(B, 'y');
+    store.setApiKey(A, 'old', 1);
+    store.markApiKeyUsed(A, 2);
+    expect(store.getApiKey(A)).toEqual({ createdAt: 1, lastUsedAt: 2 });
+    store.setApiKey(A, 'new', 3);
+    store.setApiKey(B, 'other', 4);
+    expect(store.getApiKey(A)).toEqual({ createdAt: 3, lastUsedAt: null });
+    expect(store.getLinkByApiKey('old')).toBeNull();
+    expect(store.getLinkByApiKey('new')?.userId).toBe('U1');
+    store.deleteApiKey(B);
+    expect(store.getApiKey(B)).toBeNull();
+    expect(store.getLinkByApiKey('other')).toBeNull();
+    store.deleteLink(A);
+    expect(store.getApiKey(A)).toBeNull();
+    store.saveSignIn(A, 'x');
+    expect(store.getLinkByApiKey('new')).toBeNull();
+  });
 });

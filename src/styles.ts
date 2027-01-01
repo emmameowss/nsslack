@@ -91,6 +91,9 @@ summary.danger + * { margin-top: .75rem; }
 .choice p { grid-column: 2; }
 .note { margin-bottom: 1.5rem; padding: .75rem 0; border-block: 1px solid var(--line); }
 .botcode { font-size: clamp(1.25rem, 7vw, 2.125rem); font-weight: 600; white-space: nowrap; user-select: all; }
+code { font-family: ui-monospace, monospace; font-size: .875em; }
+pre { margin-bottom: 0; white-space: pre-wrap; }
+.key { padding: .75rem; background: var(--blank); border-radius: 6px; user-select: all; }
 ol { padding-left: 1.5rem; }
 li::marker { font-variant-numeric: normal; }
 ol li + li { margin-top: .25rem; }

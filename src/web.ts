@@ -4,6 +4,8 @@ import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { html } from 'hono/html';
 import { secureHeaders } from 'hono/secure-headers';
+import { accountJson, createApiKey, hashApiKey, historyJson } from './api.js';
+import { apiPage } from './api-page.js';
 import { assets } from './assets.js';
 import { buildHistory, createZone } from './history.js';
 import { historyPage } from './history-page.js';
@@ -22,6 +24,7 @@ const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const STATE_SECONDS = 10 * 60;
 const MAX_LOOKUPS = 10;
 const LOOKUP_WINDOW = 60 * MINUTE;
+const MAX_API_CALLS = 60;
 const BOT_CODE_WAIT = 3000;
 const UNHEALTHY_AFTER = 20 * MINUTE;
 
@@ -29,7 +32,7 @@ const cookieOptions = { path: '/', httpOnly: true, secure: true, sameSite: 'Lax'
 
 export interface WebDeps {
   config: Pick<Config, 'baseUrl' | 'sessionSecret' | 'slackTeamId' | 'sourceUrl'>;
-  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'getGame' | 'getHistory' | 'listPeople'>;
+  store: Pick<Store, 'getLink' | 'saveSignIn' | 'listGames' | 'getIcon' | 'getEmojis' | 'setEmoji' | 'getHidden' | 'setHidden' | 'updateLink' | 'getGame' | 'getHistory' | 'listPeople' | 'setApiKey' | 'deleteApiKey' | 'getApiKey' | 'markApiKeyUsed' | 'getLinkByApiKey'>;
   slack: Pick<SlackApi, 'authorizeUrl' | 'exchangeCode' | 'revoke' | 'getStatus'>;
   nintendo: Pick<NintendoApi, 'botFriendCode'>;
   links: Omit<Links, 'endStatus'>;
@@ -40,7 +43,8 @@ export interface WebDeps {
 export function createWeb({ config, store, slack, nintendo, links, worker, now = Date.now }: WebDeps): Hono {
   const app = new Hono();
   const origin = new URL(config.baseUrl).origin;
-  const lookups = new Map<string, number[]>();
+  const allowLookup = createLimit(MAX_LOOKUPS, LOOKUP_WINDOW, now);
+  const allowApiCall = createLimit(MAX_API_CALLS, MINUTE, now);
   let botCode: string | null = null;
 
   const render = (
@@ -100,15 +104,6 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     const [teamId, userId, expires] = value.split('.');
     if (!teamId || !userId || !(Number(expires) > now())) return null;
     return store.getLink({ teamId, userId });
-  }
-
-  function allowLookup({ teamId, userId }: UserKey): boolean {
-    const id = `${teamId}.${userId}`;
-    const recent = (lookups.get(id) ?? []).filter((at) => at > now() - LOOKUP_WINDOW);
-    const allowed = recent.length < MAX_LOOKUPS;
-    if (allowed) recent.push(now());
-    lookups.set(id, recent);
-    return allowed;
   }
 
   let fetching: Promise<string | null> | null = null;
@@ -379,6 +374,47 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     return c.body(new Uint8Array(icon.body), 200, { 'Content-Type': icon.type, 'Cache-Control': 'public, max-age=86400' });
   });
 
+  app.get('/api', async (c) => {
+    const link = await currentLink(c);
+    if (!link) return c.redirect('/');
+    const info = store.getApiKey(keyOf(link));
+    return render(c, 'api', apiPage({ baseUrl: config.baseUrl, info, ...zoneOf(c), deleted: !info && c.req.query('deleted') === '1' }), { user: link });
+  });
+
+  app.post('/api/key', async (c) => {
+    const link = await currentLink(c);
+    if (!link) return c.redirect('/', 303);
+    const newKey = createApiKey();
+    store.setApiKey(keyOf(link), hashApiKey(newKey), now());
+    // Shown here rather than after a redirect, as it isn't stored.
+    return render(c, 'api', apiPage({ baseUrl: config.baseUrl, info: null, ...zoneOf(c), newKey }), { user: link });
+  });
+
+  app.post('/api/key/delete', async (c) => {
+    const link = await currentLink(c);
+    if (!link) return c.redirect('/', 303);
+    store.deleteApiKey(keyOf(link));
+    return c.redirect('/api?deleted=1', 303);
+  });
+
+  // Keys only, so the session cookie doesn't work here.
+  for (const [path, toJson] of [['/api/me', accountJson], ['/api/me/history', historyJson]] as const) {
+    app.get(path, (c) => {
+      const apiKey = /^Bearer +(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1];
+      const link = apiKey ? store.getLinkByApiKey(hashApiKey(apiKey)) : null;
+      if (!link) {
+        c.header('WWW-Authenticate', 'Bearer');
+        return c.json({ error: 'missing or wrong api key' }, 401);
+      }
+      if (!allowApiCall(link)) {
+        c.header('Retry-After', '60');
+        return c.json({ error: 'too many requests. try again in a minute' }, 429);
+      }
+      store.markApiKeyUsed(keyOf(link), now());
+      return c.json(toJson(link, store, { now: now(), baseUrl: config.baseUrl }));
+    });
+  }
+
   app.post('/disconnect', async (c) => {
     const link = await currentLink(c);
     if (!link) return c.redirect('/', 303);
@@ -392,19 +428,34 @@ export function createWeb({ config, store, slack, nintendo, links, worker, now =
     return c.redirect('/', 303);
   });
 
-  app.notFound(renderNotFound);
+  app.notFound((c) => isApi(c) ? c.json({ error: 'not found' }, 404) : renderNotFound(c));
 
   app.onError((err, c) => {
     // Name only: messages can include tokens.
     console.error('Request failed:', c.req.method, c.req.path, err.name);
+    if (isApi(c)) return c.json({ error: 'something went wrong' }, 500);
     return render(c, 'error', errorPage('something went wrong', html`try again in a minute`), { status: 500 });
   });
 
   return app;
 }
 
+/** Counts per person, over a sliding window. */
+function createLimit(max: number, window: number, now: () => number) {
+  const calls = new Map<string, number[]>();
+  return ({ teamId, userId }: UserKey): boolean => {
+    const id = `${teamId}.${userId}`;
+    const recent = (calls.get(id) ?? []).filter((at) => at > now() - window);
+    const allowed = recent.length < max;
+    if (allowed) recent.push(now());
+    calls.set(id, recent);
+    return allowed;
+  };
+}
+
 const keyOf = ({ teamId, userId }: UserKey): UserKey => ({ teamId, userId });
 const settingsOf = ({ bio, showPlaying, showHistory, isPublic }: Settings): Settings => ({ bio, showPlaying, showHistory, isPublic });
+const isApi = (c: Context) => c.req.path.startsWith('/api/') && !c.req.path.startsWith('/api/key');
 const showOf = (value: unknown) => Math.max(PAGE_SIZE, Math.floor(Number(value)) || 0);
 /** So "pokemon" finds "Pokémon". */
 const searchable = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();

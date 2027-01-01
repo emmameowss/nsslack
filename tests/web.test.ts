@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EmojiChoice, HistoryData, Link, LookupResult, Person, PlaySession, SlackStatus } from '../src/types.js';
+import type { ApiKeyInfo, EmojiChoice, HistoryData, Link, LookupResult, Person, PlaySession, SlackStatus } from '../src/types.js';
+import { hashApiKey } from '../src/api.js';
 import { createWeb } from '../src/web.js';
 
 const BASE = 'https://status.example.com';
@@ -8,6 +9,8 @@ const KEY = { teamId: 'T1', userId: 'U1' };
 
 function setup() {
   const db = new Map<string, Link>();
+  const apiKeys = new Map<string, ApiKeyInfo & { hash: string }>();
+  const clock = { now: NOW };
   const store = {
     getLink: vi.fn((k: { userId: string }) => db.get(k.userId) ?? null),
     saveSignIn: vi.fn((k: typeof KEY) => {
@@ -22,6 +25,11 @@ function setup() {
     getHidden: vi.fn(() => new Set<string>()),
     setHidden: vi.fn(),
     listPeople: vi.fn((): Person[] => []),
+    setApiKey: vi.fn((k: { userId: string }, hash: string, now: number) => void apiKeys.set(k.userId, { hash, createdAt: now, lastUsedAt: null })),
+    deleteApiKey: vi.fn((k: { userId: string }) => void apiKeys.delete(k.userId)),
+    getApiKey: vi.fn((k: { userId: string }) => apiKeys.get(k.userId) ?? null),
+    markApiKeyUsed: vi.fn((k: { userId: string }, now: number) => void (apiKeys.get(k.userId)!.lastUsedAt = now)),
+    getLinkByApiKey: vi.fn((hash: string) => [...db.values()].find((l) => apiKeys.get(l.userId)?.hash === hash) ?? null),
     getHistory: vi.fn((_key: { userId: string }, _viewer: 'owner' | 'others'): HistoryData => ({ sessions: [], totals: new Map() })),
   };
   const slack = {
@@ -41,8 +49,8 @@ function setup() {
   };
   const health = { lastSuccessAt: NOW as number | null };
   const config = { baseUrl: BASE, sessionSecret: 'test-secret', slackTeamId: 'T1', sourceUrl: 'https://example.com/src' };
-  const app = createWeb({ config, store, slack, nintendo, links, worker: { health: () => health }, now: () => NOW });
-  return { app, db, store, slack, nintendo, links, health };
+  const app = createWeb({ config, store, slack, nintendo, links, worker: { health: () => health }, now: () => clock.now });
+  return { app, clock, db, store, slack, nintendo, links, health };
 }
 
 function link(patch: Partial<Link> = {}): Link {
@@ -745,5 +753,134 @@ describe('profiles', () => {
     for (const part of ['&lt;b&gt;Kim', 'href="/people/U2"', 'Smash &lt;3', 'data-page="people"']) expect(text).toContain(part);
     expect(text).not.toContain('Robin');
     expect(t.store.listPeople).toHaveBeenCalledWith('T1', NOW);
+  });
+});
+
+describe('api', () => {
+  const call = (path: string, apiKey?: string, cookie = '') =>
+    t.app.request(path, { headers: { cookie, ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) } });
+  const makeKey = async (cookie: string) => /nss_[\w-]{43}/.exec(await (await post(cookie, '/api/key')).text())![0];
+  const signedIn = async (patch: Partial<Link> = {}) => cookieOf(await signIn({ state: 'connected', slackToken: 'xoxp-secret', ...patch }));
+
+  it('needs a key, not a cookie', async () => {
+    const cookie = await signedIn();
+    for (const path of ['/api/me', '/api/me/history']) {
+      for (const res of [await call(path), await call(path, 'nss_wrong'), await call(path, undefined, cookie)]) {
+        expect(res.status).toBe(401);
+        expect(res.headers.get('www-authenticate')).toBe('Bearer');
+        expect(await res.json()).toEqual({ error: 'missing or wrong api key' });
+      }
+    }
+    expect(t.store.getHistory).not.toHaveBeenCalled();
+  });
+
+  it('shows a key once and stores only its hash', async () => {
+    const cookie = await signedIn();
+    const apiKey = await makeKey(cookie);
+    expect(t.store.setApiKey.mock.calls[0]![1]).toMatch(/^[0-9a-f]{64}$/);
+    const text = await (await get(cookie, '/api')).text();
+    expect(text).toContain('you have an api key');
+    expect(text).not.toContain(apiKey);
+  });
+
+  it('stops old keys when replaced or deleted', async () => {
+    const cookie = await signedIn();
+    const first = await makeKey(cookie);
+    const second = await makeKey(cookie);
+    expect((await call('/api/me', first)).status).toBe(401);
+    expect((await call('/api/me', second)).status).toBe(200);
+    await post(cookie, '/api/key/delete');
+    expect((await call('/api/me', second)).status).toBe(401);
+  });
+
+  it('needs signing in to manage keys', async () => {
+    for (const res of [await get('', '/api'), await post('', '/api/key'), await post('', '/api/key/delete')]) {
+      expect(res.headers.get('location')).toBe('/');
+    }
+    expect(t.store.setApiKey).not.toHaveBeenCalled();
+    expect(t.store.deleteApiKey).not.toHaveBeenCalled();
+  });
+
+  it("returns the owner's account without the slack token", async () => {
+    const apiKey = await makeKey(await signedIn({
+      nsaId: 'n1', nickname: 'Robin', bio: 'hi', lastRequested: 'Playing Smash <3', lastGameId: 'g1', lastExpiresAt: NOW + 1000,
+      savedText: 'Lunch', savedEmoji: ':pizza:',
+    }));
+    t.db.set('U2', link({ userId: 'U2', nickname: 'Kim' }));
+    t.store.getEmojis.mockReturnValue(new Map([['g1', { emoji: ':star:', rejected: false }]]));
+    t.store.getHidden.mockReturnValue(new Set(['g1']));
+    const res = await call('/api/me', apiKey);
+    const text = await res.text();
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    for (const secret of ['xoxp-secret', 'Kim']) expect(text).not.toContain(secret);
+    const game = { id: 'g1', name: 'Smash <3', iconUrl: `${BASE}/games/g1/icon` };
+    expect(JSON.parse(text)).toMatchObject({
+      slack: {
+        userId: 'U1', status: { text: 'Playing Smash <3', expiresAt: new Date(NOW + 1000).toISOString() },
+        savedStatus: { text: 'Lunch', emoji: ':pizza:', expiresAt: null },
+      },
+      switch: { state: 'connected', accountId: 'n1', nickname: 'Robin' },
+      profile: { bio: 'hi', isPublic: false },
+      playing: game,
+      gameSettings: [{ game, emoji: ':star:', hidden: true }],
+    });
+  });
+
+  it('returns all history, newest first', async () => {
+    const apiKey = await makeKey(await signedIn());
+    const game = { id: 'g1', name: 'Smash <3', hasIcon: true };
+    const base = { gameId: 'g1', game, approximate: false, final: false };
+    t.store.getHistory.mockReturnValue({
+      sessions: [
+        { ...base, id: 1, startedAt: NOW - 7_200_000, lastSeenAt: NOW - 3_600_000, endedAt: NOW - 3_600_000 },
+        { ...base, id: 2, startedAt: NOW - 600_000, lastSeenAt: NOW, endedAt: null },
+      ],
+      totals: new Map([['g1', { minutes: 300, firstPlayedAt: null }], ['g2', { minutes: null, firstPlayedAt: null }]]),
+    });
+    const body = await (await call('/api/me/history', apiKey)).json();
+    expect(t.store.getHistory).toHaveBeenCalledWith(expect.objectContaining(KEY), 'owner');
+    expect(body).toMatchObject({
+      games: [{ game: { id: 'g1' }, minutes: 300, sinceRecording: false }, { game: { id: 'g2' }, minutes: 0, sinceRecording: true }],
+      sessions: [{ minutes: 10, endedAt: null }, { minutes: 60, endedAt: new Date(NOW - 3_600_000).toISOString() }],
+    });
+  });
+
+  it('shows when the key was made and last used', async () => {
+    const cookie = `${await signedIn()}; tz=Europe/Stockholm`;
+    const apiKey = await makeKey(cookie);
+    const page = async () => (await get(cookie, '/api')).text();
+    expect(await page()).toMatch(/made<\/dt><dd>15 jan 2027, 09:00<[^]*last used<\/dt><dd>never</);
+    t.clock.now += 60_000;
+    await call('/api/me', 'nss_wrong');
+    expect(await page()).toContain('<dd>never</dd>');
+    await call('/api/me', apiKey);
+    expect(await page()).toContain('last used</dt><dd>15 jan 2027, 09:01<');
+  });
+
+  it('limits each person, even with a new key', async () => {
+    const cookie = await signedIn();
+    const first = await makeKey(cookie);
+    for (let i = 0; i < 60; i++) expect((await call('/api/me', first)).status).toBe(200);
+    const apiKey = await makeKey(cookie);
+    const res = await call('/api/me/history', apiKey);
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('60');
+    expect(t.store.getHistory).not.toHaveBeenCalled();
+
+    t.db.set('U2', link({ userId: 'U2' }));
+    t.store.setApiKey({ userId: 'U2' }, hashApiKey('nss_other'), NOW);
+    expect((await call('/api/me', 'nss_other')).status).toBe(200);
+
+    t.clock.now += 60_000;
+    expect((await call('/api/me', apiKey)).status).toBe(200);
+  });
+
+  it('answers errors in json', async () => {
+    expect(await (await call('/api/nope')).json()).toEqual({ error: 'not found' });
+    const apiKey = await makeKey(await signedIn());
+    t.store.getHistory.mockImplementation(() => { throw new Error('xoxp-leak'); });
+    const res = await call('/api/me/history', apiKey);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'something went wrong' });
   });
 });

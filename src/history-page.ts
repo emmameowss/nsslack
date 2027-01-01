@@ -19,7 +19,7 @@ export interface HistoryPageOptions {
   userId: string;
 }
 
-const dateText = (date: string, options: Intl.DateTimeFormatOptions) =>
+export const dateText = (date: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options }).format(Date.parse(date)).replaceAll(',', '').toLowerCase();
 const weekday = (date: string) => dateText(date, { weekday: 'short' });
 const shortDate = (date: string) => dateText(date, { day: 'numeric', month: 'short' });

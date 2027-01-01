@@ -38,6 +38,7 @@ function userMenu({ userId, slackName, slackAvatarUrl, nickname }: Link): Html {
       <div class="pop">
         <a href="${profileUrl(userId)}">profile</a>
         <a href="/switch">my switch</a>
+        <a href="/api">api</a>
         <form method="post" action="/sign-out"><button>sign out</button></form>
       </div>
     </details>`;
@@ -244,7 +245,7 @@ export function switchPage({ nickname, codeLast4 }: Link): Html {
     <details class="part">
       <summary class="danger">disconnect</summary>
       <div class="stack">
-        <p>this takes your game off slack, unfriends the bot and deletes your data, including your history. you can't undo it.</p>
+        <p>this takes your game off slack, unfriends the bot and deletes your data, including your history and api key. you can't undo it.</p>
         <form method="post" action="/disconnect"><button class="btn delete">disconnect and delete my data</button></form>
       </div>
     </details>`;

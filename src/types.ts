@@ -101,6 +101,11 @@ export interface Person {
   game: Game | null;
 }
 
+export interface ApiKeyInfo {
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
 export interface Store {
   getLink(key: UserKey): Link | null;
   getLinkByNsaId(nsaId: string): Link | null;
@@ -108,8 +113,14 @@ export interface Store {
   /** Creates a new link, or only replaces the token. */
   saveSignIn(key: UserKey, slackToken: string): void;
   updateLink(key: UserKey, patch: LinkPatch): void;
-  /** Also deletes their emojis, hidden games and history. */
+  /** Also deletes their emojis, hidden games, history and API key. */
   deleteLink(key: UserKey): void;
+  /** Replaces their old key, if any. Only the hash is kept. */
+  setApiKey(key: UserKey, hash: string, now: number): void;
+  deleteApiKey(key: UserKey): void;
+  getApiKey(key: UserKey): ApiKeyInfo | null;
+  markApiKeyUsed(key: UserKey, now: number): void;
+  getLinkByApiKey(hash: string): Link | null;
   saveGame(game: SeenGame, playedAt: number): void;
   /** Last played first. */
   listGames(): Game[];
