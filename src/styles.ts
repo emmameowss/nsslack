@@ -143,11 +143,18 @@ ol li + li { margin-top: .25rem; }
 .c1 { background: #5bb5a2 !important; } .c2 { background: #e5a23d !important; } .c3 { background: #6f86d6 !important; }
 .c4 { background: #d9776c !important; } .c5 { background: #9a72bd !important; }
 
-.now { display: flex; align-items: baseline; gap: 1.25rem; margin-top: .75rem; }
+.now { margin-top: 1.25rem; }
 .now h1 + p { margin-top: .25rem; }
-.now form { flex: none; margin-left: auto; }
-.link { padding: .5rem 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
-.link:hover { text-decoration-thickness: 2px; }
+.now form { margin-top: 1rem; }
+.control, .tiles .label .control {
+  display: flex; align-items: center; justify-content: center; gap: .5rem; min-width: 2.5rem; height: 2.5rem; padding: 0 .875rem; border: 0; border-radius: 6px;
+  background: color-mix(in srgb, currentColor 16%, transparent); color: inherit; font: inherit; font-size: 1rem; font-weight: 600; text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+.control:hover, .tiles .label .control:hover { background: color-mix(in srgb, currentColor 28%, transparent); }
+.tiles .label .control > span { font-weight: 600; }
+.tiles .label .emoji { position: static; width: 1.5rem; height: 1.5rem; object-fit: contain; }
+.tiles .label:has(.controls) { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .5rem 1rem; }
+.tiles .label .controls { display: flex; gap: .5rem; }
 .emoji { display: inline; width: 1.3em; height: 1.3em; object-fit: contain; vertical-align: -.25em; }
 
 .hero { display: grid; gap: 2rem; align-items: center; padding-block: 1rem; }
@@ -218,7 +225,13 @@ th + td, td + td, th + th { padding-left: 1rem; text-align: right; white-space: 
   .tiles .has-art:nth-child(n + 2) .label { padding-top: 1rem; background: linear-gradient(transparent, rgb(0 0 0 / .62) 1rem, rgb(0 0 0 / .8)); }
   .tiles .tile:first-child .label h1, .tiles .tile:first-child .label b { font-size: 1.5rem; }
   .tiles .tile:first-child .label { padding: 2rem .75rem .75rem; font-size: .875rem; }
-  .home .n2 .tile:first-child .label h1, .home .n2 .tile:first-child .label b { font-size: 1rem; }
+  .tiles .label .control { padding: 0 .5rem; }
+  .tiles .label .control > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tiles .label:has(.controls) { flex-wrap: nowrap; gap: .5rem; }
+  .tiles .label:has(.controls) > div:first-child { min-width: 0; overflow-wrap: break-word; }
+  .tiles .tile:first-child .label:has(.controls) h1 { font-size: 1.25rem; }
+  .home .n2 { grid-template: none / 1fr; aspect-ratio: 1 / 2; }
+  .home .n2 > * { grid-area: auto; }
   .tiles > span:not(:first-child) { padding: .25rem; font-size: .6875rem; }
   .top { gap: .625rem; }
   .top nav { gap: .625rem; font-size: .9375rem; }

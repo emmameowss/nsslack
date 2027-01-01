@@ -193,7 +193,7 @@ describe('pages', () => {
     const body = await (await get(cookieOf(await signIn({ state: 'connected', lastGameId: 'g1', lastRequested: 'Playing Game 1', lastExpiresAt: NOW + 1 })))).text();
     // Hidden games are left out.
     expect(t.store.getHistory).toHaveBeenCalledWith(KEY, 'others');
-    const labels = [...body.matchAll(/<div class="label">(.+?)<\/div>/g)].map((m) => m[1]);
+    const labels = [...body.matchAll(/<div class="label"><div>(.+?)<\/div>/g)].map((m) => m[1]);
     expect(labels).toEqual([
       '<h1>Game 1</h1><span>playing now, 5h so far</span>',
       '<b class="">Game 2</b><span>20h</span>',
@@ -377,11 +377,11 @@ describe('games', () => {
   });
   it('shows the emoji on the account page', async () => {
     const playing = { state: 'connected', lastRequested: 'Playing Smash', lastExpiresAt: NOW + 1000 } as const;
-    expect(await (await get(cookieOf(await signIn(playing)))).text()).toContain('🎮 on slack');
-    expect(await (await get(cookieOf(await signIn({ ...playing, lastRequestedEmoji: ':mushroom:' })))).text()).toContain(':mushroom: on slack');
+    expect(await (await get(cookieOf(await signIn(playing)))).text()).toContain('🎮 <span>change emoji</span>');
+    expect(await (await get(cookieOf(await signIn({ ...playing, lastRequestedEmoji: ':mushroom:' })))).text()).toContain(':mushroom: <span>change emoji</span>');
     const url = 'https://emoji.slack-edge.com/T1/mushroom/a.png';
     const res = await get(cookieOf(await signIn({ ...playing, lastRequestedEmoji: ':mushroom:', lastEmojiUrl: url })));
-    expect(await res.text()).toContain(`<img class="emoji" src="${url}" alt=":mushroom:" title=":mushroom:"> on slack`);
+    expect(await res.text()).toContain(`<img class="emoji" src="${url}" alt=":mushroom:" title=":mushroom:"> <span>change emoji</span>`);
     expect(res.headers.get('content-security-policy')).toContain("img-src 'self' data: https://emoji.slack-edge.com https://a.slack-edge.com");
   });
 

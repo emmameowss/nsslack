@@ -184,9 +184,10 @@ const HOUR = 60 * 60_000;
 /** Short enough for a small tile. Rounds down. */
 const shortTime = (ms: number) => ms >= HOUR ? `${Math.floor(ms / HOUR)}h` : `${Math.floor(ms / 60_000)}m`;
 
-/** Names go on the first two, and on any without art. */
-function homeTiles(games: Tile[], isPlaying: boolean): Html | string {
+/** Names go on the first two, and on any without art. `controls` go on the first, while they're playing. */
+function homeTiles(games: Tile[], controls: Html | null): Html | string {
   if (!games.length) return '';
+  const isPlaying = controls !== null;
   return html`<div class="tiles n${games.length}" data-first="${games[0]!.game.id}">${games.map(({ game, allTime }, i) => {
     const time = allTime === null ? '' : shortTime(allTime);
     const detail = i ? time : [isPlaying ? 'playing now' : '', time && `${time} so far`].filter(Boolean).join(', ');
@@ -195,7 +196,7 @@ function homeTiles(games: Tile[], isPlaying: boolean): Html | string {
       : html`<b class="${i > 1 && game.hasIcon ? 'sr' : ''}">${game.name}</b>`;
     return html`<div class="tile ${game.hasIcon ? 'has-art' : ''}">
         ${game.hasIcon ? html`<img src="/games/${game.id}/icon" alt="">` : ''}
-        <div class="label">${name}<span>${detail}</span></div>
+        <div class="label"><div>${name}<span>${detail}</span></div>${i === 0 && controls ? controls : ''}</div>
       </div>`;
   })}</div>`;
 }
@@ -208,19 +209,26 @@ export function homePage(link: Link, games: Tile[], now: number): Html {
   const emoji = name === EMOJI
     ? '🎮'
     : link.lastEmojiUrl ? html`<img class="emoji" src="${link.lastEmojiUrl}" alt="${name}" title="${name}">` : name;
+  const controls = status
+    ? html`<div class="controls">
+        <a class="control" href="${gamesUrl(games[0]?.game.name ?? titleOf(status), PAGE_SIZE)}">${emoji} <span>change emoji</span></a>
+        <form method="post" action="/pause"><button class="control">${icon('pause-fill')}<span>pause</span></button></form>
+      </div>`
+    : null;
 
   return html`
     <div id="live" data-page="account" data-every="10">
-      ${homeTiles(games, status !== null)}
-      <div class="now">
-        ${paused
-          ? html`<div><h1>paused</h1><p class="quiet">your slack status won't change until you resume</p></div>`
-          : status
-            ? html`<p>${emoji} on slack</p><a href="${gamesUrl(games[0]?.game.name ?? titleOf(status), PAGE_SIZE)}">change emoji</a>`
-            : html`<div><h1>not playing anything</h1>
-              <p class="quiet">start a game and it shows up here within a minute. if it doesn't, let friends see your online status in your switch settings</p></div>`}
-        <form method="post" action="${paused ? '/resume' : '/pause'}"><button class="${paused ? 'btn' : 'link'}">${paused ? 'resume' : 'pause'}</button></form>
-      </div>
+      ${homeTiles(games, controls)}
+      ${status
+        ? ''
+        : html`<div class="now">
+            ${paused
+              ? html`<h1>paused</h1><p class="quiet">your slack status won't change until you resume</p>
+                <form method="post" action="/resume"><button class="btn">resume</button></form>`
+              : html`<h1>not playing anything</h1>
+                <p class="quiet">start a game and it shows up here within a minute. if it doesn't, let friends see your online status in your switch settings</p>
+                <form method="post" action="/pause"><button class="control">${icon('pause-fill')}<span>pause</span></button></form>`}
+          </div>`}
       ${games.some((g) => g.sinceRecording) ? html`<p class="small quiet part">some times only count what nsslack has seen</p>` : ''}
     </div>
     <script src="${liveUrl}"></script>`;
