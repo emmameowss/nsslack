@@ -48,6 +48,54 @@ describe('store', () => {
     store.deleteLink(A);
     expect(store.listLinks().map((l) => l.teamId)).toEqual(['T2']);
   });
+  it('moves everything to another account', () => {
+    const store = openStore(':memory:', cipher);
+    store.saveSignIn(A, 'old');
+    store.updateLink(A, { state: 'paused', nsaId: 'n1', nickname: 'Robin', bio: 'hi' });
+    store.saveGame({ id: 'g1', name: 'Smash', iconUrl: null }, 1);
+    store.setEmoji(A, 'g1', ':boom:');
+    store.setHidden(A, 'g1', true);
+    store.startSession(A, { gameId: 'g1', startedAt: 1, lastSeenAt: 2, approximate: false });
+    store.saveTotal(A, 'g1', { minutes: 90, firstPlayedAt: 1 });
+    store.setApiKey(A, 'hash-a', 5);
+    const before = store.getHistory(A, 'owner');
+    store.moveLink(A, B, { slackToken: 'new' });
+    expect(store.getLink(A)).toBeNull();
+    expect(store.getLink(B)).toMatchObject({ ...B, state: 'paused', nsaId: 'n1', nickname: 'Robin', bio: 'hi', slackToken: 'new' });
+    expect(store.getEmojis(B).get('g1')?.emoji).toBe(':boom:');
+    expect(store.getHidden(B)).toEqual(new Set(['g1']));
+    expect(before.sessions).toHaveLength(1);
+    expect(store.getHistory(B, 'owner')).toEqual(before);
+    expect(store.getHistory(A, 'owner')).toEqual({ sessions: [], totals: new Map() });
+    expect(store.getLinkByApiKey('hash-a')?.userId).toBe('U2');
+  });
+  it('replaces what the other account had', () => {
+    const store = openStore(':memory:', cipher);
+    store.saveSignIn(A, 'a');
+    store.saveSignIn(B, 'b');
+    store.setEmoji(A, 'g1', ':boom:');
+    store.setEmoji(B, 'g1', ':cat:');
+    store.setEmoji(B, 'g2', ':cat:');
+    store.setApiKey(B, 'hash-b', 5);
+    store.moveLink(A, B, {});
+    expect([...store.getEmojis(B)]).toEqual([['g1', { emoji: ':boom:', rejected: false }]]);
+    expect(store.getLinkByApiKey('hash-b')).toBeNull();
+    expect(store.listLinks()).toHaveLength(1);
+  });
+  it('changes nothing if the move fails', () => {
+    const store = openStore(':memory:', cipher);
+    store.saveSignIn(A, 'a');
+    store.saveSignIn(B, 'b');
+    store.setEmoji(A, 'g1', ':boom:');
+    store.setEmoji(B, 'g1', ':cat:');
+    store.saveSignIn({ teamId: 'T1', userId: 'U3' }, 'c');
+    store.updateLink({ teamId: 'T1', userId: 'U3' }, { nsaId: 'n3' });
+    const before = store.listLinks();
+    expect(() => store.moveLink(A, B, { nsaId: 'n3' })).toThrow('UNIQUE');
+    expect(store.listLinks()).toEqual(before);
+    expect(store.getEmojis(A).get('g1')?.emoji).toBe(':boom:');
+    expect(store.getEmojis(B).get('g1')?.emoji).toBe(':cat:');
+  });
   it('sets and removes secrets', () => {
     const store = openStore(':memory:', cipher);
     store.setSecret('botAuth', 'a');

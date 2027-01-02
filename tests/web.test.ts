@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiKeyInfo, EmojiChoice, Health, HistoryData, Link, LookupResult, Person, PlaySession, SlackStatus } from '../src/types.js';
+import type { ApiKeyInfo, EmojiChoice, Health, HistoryData, Link, LookupResult, MoveResult, Person, PlaySession, SlackStatus } from '../src/types.js';
 import { hashApiKey } from '../src/api.js';
 import { artId } from '../src/icons.js';
 import { SlackMissingScope } from '../src/slack.js';
@@ -53,6 +53,7 @@ function setup() {
     pause: vi.fn(async () => {}),
     resume: vi.fn(async () => {}),
     disconnect: vi.fn(async (_key: { teamId: string; userId: string }) => true),
+    move: vi.fn(async (_from: typeof KEY, _to: typeof KEY, _token: string): Promise<MoveResult> => 'moved'),
   };
   const health: Health = { lastSuccessAt: NOW, nintendoError: null, retryAt: null, slackPausedUntil: null, failedUpdates: 0 };
   const config = { baseUrl: BASE, sessionSecret: 'test-secret', slackTeamId: 'T1', sourceUrl: 'https://example.com/src', adminUserIds: ['U1'] };
@@ -131,6 +132,92 @@ describe('sign-in', () => {
     const res = await signIn();
     expect(res.status).toBe(502);
     expect(await res.text()).not.toContain('xoxp-leak');
+  });
+});
+
+describe('changing slack account', () => {
+  const U2 = { teamId: 'T1', userId: 'U2' };
+  /** Opens a page that goes to Slack. Returns the cookies and state to come back with. */
+  async function leave(cookie: string, path = '/slack/change') {
+    const res = await get(cookie, path);
+    return { cookie: [cookie, cookieOf(res)].filter(Boolean).join('; '), state: new URL(res.headers.get('location')!).searchParams.get('state')! };
+  }
+  const comeBack = ({ cookie, state }: { cookie: string; state: string }) => get(cookie, `/slack/callback?code=abc&state=${state}`);
+
+  async function start() {
+    // Without the emptied state cookie, which browsers drop.
+    const session = cookieOf(await signIn({ state: 'connected', slackName: '<b>Robin' })).split('; ').find((c) => c.includes('session='))!;
+    t.store.saveSignIn.mockClear();
+    t.slack.exchangeCode.mockClear();
+    t.slack.exchangeCode.mockResolvedValue({ ...U2, token: 'xoxp-new' });
+    return session;
+  }
+
+  it('offers it on my switch', async () => {
+    const body = await (await get(await start(), '/switch')).text();
+    expect(body).toContain('&lt;b&gt;Robin');
+    expect(body).toContain('href="/slack/change"');
+  });
+  it('needs a sign-in', async () => {
+    expect((await t.app.request('/slack/change')).headers.get('location')).toBe('/');
+    expect(t.slack.authorizeUrl).not.toHaveBeenCalled();
+  });
+  it.each(['moved', 'stuck'] as const)('signs in as the new account (%s)', async (result) => {
+    t.links.move.mockResolvedValue(result);
+    const res = await comeBack(await leave(await start()));
+    expect(t.links.move.mock.calls).toEqual([[KEY, U2, 'xoxp-new']]);
+    expect(t.store.saveSignIn).not.toHaveBeenCalled();
+    expect(t.store.updateLink).toHaveBeenCalledWith(U2, { slackName: 'Robin', slackAvatarUrl: 'https://a' });
+    expect(res.headers.get('location')).toBe(`/switch?notice=${result}`);
+    expect(cookieOf(res)).toContain('session=T1.U2.');
+  });
+  it.each(['same', 'taken'] as const)('stays signed in as the old account (%s)', async (result) => {
+    t.links.move.mockResolvedValue(result);
+    const res = await comeBack(await leave(await start()));
+    expect(res.headers.get('location')).toBe(`/switch?notice=${result}`);
+    expect(cookieOf(res)).not.toContain('session=');
+  });
+  it('does not move once signed out', async () => {
+    const session = await start();
+    const { cookie, state } = await leave(session);
+    expect((await comeBack({ cookie: cookie.replace(session, ''), state })).status).toBe(400);
+    for (const f of [t.slack.exchangeCode, t.links.move, t.store.saveSignIn]) expect(f).not.toHaveBeenCalled();
+  });
+  it('says it expired if the old account is gone', async () => {
+    t.links.move.mockResolvedValue('gone');
+    const res = await comeBack(await leave(await start()));
+    expect(res.status).toBe(400);
+    expect(cookieOf(res)).not.toContain('session=');
+  });
+  it('forgets an abandoned move', async () => {
+    const session = await start();
+    await leave(session);
+    await comeBack(await leave(session, '/slack/start'));
+    expect(t.store.saveSignIn).toHaveBeenCalledWith(U2, 'xoxp-new');
+    expect(t.links.move).not.toHaveBeenCalled();
+  });
+  it('refuses other workspaces', async () => {
+    const session = await start();
+    t.slack.exchangeCode.mockResolvedValue({ teamId: 'T2', userId: 'U2', token: 'xoxp-other' });
+    expect((await comeBack(await leave(session))).status).toBe(403);
+    expect(t.slack.revoke).toHaveBeenCalledWith('xoxp-other');
+    expect(t.links.move).not.toHaveBeenCalled();
+  });
+  it('goes back to my switch after declining', async () => {
+    const { cookie } = await leave(await start());
+    expect((await get(cookie, '/slack/callback?error=access_denied')).headers.get('location')).toBe('/switch?notice=declined');
+  });
+  it.each([
+    ['moved', 'your slack account is changed</p>'],
+    ['stuck', "your slack account is changed. slack didn't answer, so if your game status is still on the old account, clear it yourself"],
+    ['same', "that's the account you already use. switch accounts in slack, then try again"],
+    ['taken', 'that slack account already uses nsslack. disconnect it first, then try again'],
+    ['declined', 'you cancelled the slack sign in'],
+  ])('shows how it went (%s)', async (notice, text) => {
+    expect(await (await get(await start(), `/switch?notice=${notice}`)).text()).toContain(text);
+  });
+  it('ignores unknown notices', async () => {
+    for (const notice of ['nope', 'constructor']) expect(await (await get(await start(), `/switch?notice=${notice}`)).text()).not.toContain('role="status"');
   });
 });
 

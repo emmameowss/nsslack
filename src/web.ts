@@ -16,7 +16,7 @@ import { buildProfile, cleanBio, collection, hasProfile, MAX_BIO, playingNow } f
 import { peoplePage, profilePage, type Settings } from './profile-page.js';
 import {
   codePage, confirmPage, emojiErrors, errorPage, gamesPage, gamesUrl, homePage, layout, messages, notices, PAGE_SIZE, profileUrl,
-  shownStatus, signedOutPage, switchPage, titleOf, waitingPage, wordingError, type GameSettings, type Html, type LayoutOptions,
+  shownStatus, signedOutPage, switchNotices, switchPage, titleOf, waitingPage, wordingError, type GameSettings, type Html, type LayoutOptions,
 } from './pages.js';
 import { IMAGE_HOSTS } from './slack.js';
 import { cleanWording, EMOJI, normalizeEmoji } from './status.js';
@@ -25,6 +25,8 @@ import type { Config, Link, Links, NintendoApi, SlackApi, Store, UserKey, Worker
 const MINUTE = 60_000;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const STATE_SECONDS = 10 * 60;
+/** Starts the state when they're changing Slack account. */
+const MOVE = 'move.';
 const MAX_LOOKUPS = 10;
 const LOOKUP_WINDOW = 60 * MINUTE;
 const MAX_API_CALLS = 60;
@@ -177,21 +179,29 @@ export function createWeb({ config, store, slack, nintendo, links, worker, lastB
     return render(c, 'home', homePage(link, games, now(), art && store.hasArt(art) ? `/art/${art}` : null), { user: link, width: 'home' });
   });
 
-  app.get('/slack/start', async (c) => {
-    const state = randomBytes(24).toString('base64url');
+  async function goToSlack(c: Context, prefix = '') {
+    const state = prefix + randomBytes(24).toString('base64url');
     await setSignedCookie(c, 'state', state, config.sessionSecret, { ...cookieOptions, maxAge: STATE_SECONDS });
     return c.redirect(slack.authorizeUrl(state));
-  });
+  }
+
+  app.get('/slack/start', (c) => goToSlack(c));
+
+  // Not a form, as the security policy can block those from redirecting to Slack.
+  app.get('/slack/change', async (c) => await currentLink(c) ? goToSlack(c, MOVE) : c.redirect('/'));
 
   app.get('/slack/callback', async (c) => {
-    if (c.req.query('error')) return c.redirect('/?notice=declined');
-
     const expected = await getSignedCookie(c, config.sessionSecret, 'state', 'host');
+    const isMove = expected ? expected.startsWith(MOVE) : false;
+    if (c.req.query('error')) return c.redirect(isMove ? '/switch?notice=declined' : '/?notice=declined');
+
+    const renderExpired = () =>
+      render(c, 'sign in expired', errorPage('that sign in expired', html`sign in again from the home page`), { status: 400 });
     const code = c.req.query('code');
     deleteCookie(c, 'state', cookieOptions);
-    if (!expected || !code || c.req.query('state') !== expected) {
-      return render(c, 'sign in expired', errorPage('that sign in expired', html`sign in again from the home page`), { status: 400 });
-    }
+    if (!expected || !code || c.req.query('state') !== expected) return renderExpired();
+    const from = isMove ? await currentLink(c) : null;
+    if (isMove && !from) return renderExpired();
 
     let user: Awaited<ReturnType<SlackApi['exchangeCode']>>;
     try {
@@ -206,7 +216,13 @@ export function createWeb({ config, store, slack, nintendo, links, worker, lastB
       return render(c, 'wrong slack', errorPage('wrong slack', html`this only works with the Hack Club Slack. pick that one when you sign in`), { status: 403 });
     }
 
-    store.saveSignIn(key, user.token);
+    let next = '/';
+    if (from) {
+      const result = await links.move(keyOf(from), key, user.token);
+      if (result === 'gone') return renderExpired();
+      next = `/switch?notice=${result}`;
+      if (result === 'same' || result === 'taken') return c.redirect(next);
+    } else store.saveSignIn(key, user.token);
     emojiList.retry(key);
     try {
       const { name, avatarUrl } = await slack.getStatus(user.token);
@@ -216,7 +232,7 @@ export function createWeb({ config, store, slack, nintendo, links, worker, lastB
     }
     const session = `${key.teamId}.${key.userId}.${now() + SESSION_SECONDS * 1000}`;
     await setSignedCookie(c, 'session', session, config.sessionSecret, { ...cookieOptions, maxAge: SESSION_SECONDS });
-    return c.redirect('/');
+    return c.redirect(next);
   });
 
   app.post('/link/lookup', async (c) => {
@@ -265,7 +281,9 @@ export function createWeb({ config, store, slack, nintendo, links, worker, lastB
 
   app.get('/switch', async (c) => {
     const link = await currentLink(c);
-    return link ? render(c, 'my switch', switchPage(link), { user: link }) : c.redirect('/');
+    if (!link) return c.redirect('/');
+    const notice = c.req.query('notice') ?? '';
+    return render(c, 'my switch', switchPage(link, Object.hasOwn(switchNotices, notice) ? switchNotices[notice as keyof typeof switchNotices] : undefined), { user: link });
   });
 
   app.get('/history', async (c) => {

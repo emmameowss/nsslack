@@ -62,6 +62,9 @@ const links: Omit<Links, 'endStatus'> = {
     apiKey = null;
     return true;
   },
+  async move() {
+    return 'moved';
+  },
 };
 
 // Start and stop a game so live updates show.

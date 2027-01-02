@@ -92,6 +92,14 @@ export const notices: Record<string, Html> = {
   stuck: html`you're disconnected and your data is deleted. slack didn't answer, so if your game status is still there, clear it yourself`,
 };
 
+export const switchNotices: Record<'moved' | 'stuck' | 'same' | 'taken' | 'declined', Html> = {
+  moved: html`your slack account is changed`,
+  stuck: html`your slack account is changed. slack didn't answer, so if your game status is still on the old account, clear it yourself`,
+  same: html`that's the account you already use. switch accounts in slack, then try again`,
+  taken: html`that slack account already uses nsslack. disconnect it first, then try again`,
+  declined: html`you cancelled the slack sign in`,
+};
+
 /** Games as one picture. The first is the biggest. */
 export const tiles = (games: Game[]) => games.length
   ? html`<div class="tiles n${games.length}" data-first="${games[0]!.id}">${games.map(({ id, name, hasIcon }) => hasIcon
@@ -244,13 +252,21 @@ export function homePage(link: Link, games: Tile[], now: number, artUrl: string 
     <script src="${liveUrl}"></script>`;
 }
 
-export function switchPage({ nickname, codeLast4 }: Link): Html {
+export function switchPage({ nickname, codeLast4, slackName }: Link, notice?: Html): Html {
   return html`
+    ${notice ? note(notice) : ''}
     <h1>my switch</h1>
     <dl class="facts part">
       <dt>name</dt><dd>${nickname ?? 'not linked yet'}</dd>
       ${codeLast4 ? html`<dt>friend code ends in</dt><dd>${codeLast4}</dd>` : ''}
     </dl>
+    <div class="part stack">
+      <h2>slack account</h2>
+      <p>${slackName ?? 'name not found yet'}</p>
+      <p>your switch, history and settings move to the new account. your profile link changes, and your old account is signed out.</p>
+      <p>slack uses the account your browser is signed in to, so switch there first.</p>
+      <p><a class="btn" href="/slack/change">change slack account</a></p>
+    </div>
     <details class="part">
       <summary class="danger">disconnect</summary>
       <div class="stack">

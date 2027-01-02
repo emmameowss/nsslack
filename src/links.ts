@@ -84,6 +84,27 @@ export function createLinks({ store, slack, nintendo, lock, now }: LinksDeps): L
     }
   };
 
+  /** Our status has no expiry, so try harder to clear it. */
+  const clearStatus = async (link: Link) => (await attempt(() => endStatus(link))) || (await attempt(() => endStatus(link)));
+
+  /** Always in the same order, so two moves can't wait for each other. */
+  const lockBoth = <T>(a: UserKey, b: UserKey, work: () => Promise<T>) => {
+    const [first, second] = idOf(a) < idOf(b) ? [a, b] : [b, a];
+    return lock(first, () => lock(second, work));
+  };
+
+  const isUsed = (link: Link) => {
+    if (link.state !== 'new') return true;
+    const { sessions, totals } = store.getHistory(link, 'owner');
+    return sessions.length > 0 || totals.size > 0;
+  };
+
+  /** Slack may give out the same token twice, so never revoke one in use. */
+  async function keepOrRevoke(key: UserKey, token: string) {
+    if (store.getLink(key)) store.saveSignIn(key, token);
+    else await attempt(() => slack.revoke(token));
+  }
+
   return {
     endStatus,
 
@@ -135,8 +156,7 @@ export function createLinks({ store, slack, nintendo, lock, now }: LinksDeps): L
     disconnect: (key) => lock(key, async () => {
       const link = store.getLink(key);
       if (!link) return true;
-      // It has no expiry, so try harder to clear it.
-      const cleared = (await attempt(() => endStatus(link))) || (await attempt(() => endStatus(link)));
+      const cleared = await clearStatus(link);
       await attempt(() => slack.revoke(link.slackToken));
       const { nsaId } = link;
       if (nsaId && link.state !== 'waiting') await attempt(() => nintendo.removeFriend(nsaId));
@@ -144,5 +164,28 @@ export function createLinks({ store, slack, nintendo, lock, now }: LinksDeps): L
       pending.delete(idOf(key));
       return cleared;
     }),
+
+    async move(from, to, slackToken) {
+      if (idOf(from) === idOf(to)) {
+        return lock(to, async () => {
+          const exists = store.getLink(to) !== null;
+          await keepOrRevoke(to, slackToken);
+          return exists ? 'same' : 'gone';
+        });
+      }
+      return lockBoth(from, to, async () => {
+        const link = store.getLink(from);
+        const other = store.getLink(to);
+        if (!link || (other && isUsed(other))) {
+          await keepOrRevoke(to, slackToken);
+          return link ? 'taken' : 'gone';
+        }
+        const cleared = await clearStatus(link);
+        store.moveLink(from, to, { ...NO_STATUS, lastStatusAt: null, slackToken, slackName: null, slackAvatarUrl: null });
+        for (const key of [from, to]) pending.delete(idOf(key));
+        await attempt(() => slack.revoke(link.slackToken));
+        return cleared ? 'moved' : 'stuck';
+      });
+    },
   };
 }

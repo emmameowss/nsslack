@@ -44,6 +44,9 @@ const SESSION_COLUMNS = {
   approximate: 'approximate',
 } as const satisfies Record<keyof SessionPatch, string>;
 
+/** Everything kept per person. */
+const PERSON_TABLES = ['emojis', 'hidden_games', 'play_sessions', 'game_totals', 'api_keys', 'links'];
+
 type Row = Record<string, string | number | null>;
 
 /** Takes the current time. */
@@ -222,6 +225,22 @@ export function openStore(path: string, cipher: Cipher): Store {
   const hasArt = (id: string) => db.prepare('SELECT 1 FROM art WHERE id = ?').get(id) !== undefined;
   const one = (row: unknown) => (row ? toLink(row as Row) : null);
 
+  function updateLink({ teamId, userId }: UserKey, patch: LinkPatch) {
+    const entries = (Object.keys(COLUMNS) as (keyof LinkPatch)[])
+      .filter((name) => patch[name] !== undefined)
+      .map((name) => {
+        const value = name === 'slackToken' ? cipher.encrypt(patch.slackToken!) : patch[name]!;
+        return [COLUMNS[name], typeof value === 'boolean' ? Number(value) : value] as const;
+      });
+    if (!entries.length) return;
+    db.prepare(`UPDATE links SET ${entries.map(([column]) => `${column} = ?`).join(', ')} WHERE team_id = ? AND user_id = ?`)
+      .run(...entries.map(([, value]) => value), teamId, userId);
+  }
+
+  function deleteLink({ teamId, userId }: UserKey) {
+    for (const table of PERSON_TABLES) db.prepare(`DELETE FROM ${table} WHERE team_id = ? AND user_id = ?`).run(teamId, userId);
+  }
+
   return {
     getLink: ({ teamId, userId }: UserKey) => one(byKey.get(teamId, userId)),
     getLinkByNsaId: (nsaId) => one(byNsaId.get(nsaId)),
@@ -230,20 +249,20 @@ export function openStore(path: string, cipher: Cipher): Store {
       db.prepare(`INSERT INTO links (team_id, user_id, slack_token) VALUES (?, ?, ?)
         ON CONFLICT DO UPDATE SET slack_token = excluded.slack_token`).run(teamId, userId, cipher.encrypt(slackToken));
     },
-    updateLink({ teamId, userId }, patch) {
-      const entries = (Object.keys(COLUMNS) as (keyof LinkPatch)[])
-        .filter((name) => patch[name] !== undefined)
-        .map((name) => {
-          const value = name === 'slackToken' ? cipher.encrypt(patch.slackToken!) : patch[name]!;
-          return [COLUMNS[name], typeof value === 'boolean' ? Number(value) : value] as const;
-        });
-      if (!entries.length) return;
-      db.prepare(`UPDATE links SET ${entries.map(([column]) => `${column} = ?`).join(', ')} WHERE team_id = ? AND user_id = ?`)
-        .run(...entries.map(([, value]) => value), teamId, userId);
-    },
-    deleteLink({ teamId, userId }) {
-      for (const table of ['emojis', 'hidden_games', 'play_sessions', 'game_totals', 'api_keys', 'links']) {
-        db.prepare(`DELETE FROM ${table} WHERE team_id = ? AND user_id = ?`).run(teamId, userId);
+    updateLink,
+    deleteLink,
+    moveLink(from, to, patch) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        deleteLink(to);
+        for (const table of PERSON_TABLES) {
+          db.prepare(`UPDATE ${table} SET team_id = ?, user_id = ? WHERE team_id = ? AND user_id = ?`).run(to.teamId, to.userId, from.teamId, from.userId);
+        }
+        updateLink(to, patch);
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
       }
     },
     setApiKey({ teamId, userId }, hash, now) {

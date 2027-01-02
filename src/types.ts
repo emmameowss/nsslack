@@ -130,6 +130,8 @@ export interface Store {
   updateLink(key: UserKey, patch: LinkPatch): void;
   /** Also deletes their emojis, hidden games, history and API key. */
   deleteLink(key: UserKey): void;
+  /** Moves all of that to another account, replacing anything it had. All or nothing. */
+  moveLink(from: UserKey, to: UserKey, patch: LinkPatch): void;
   /** Replaces their old key, if any. Only the hash is kept. */
   setApiKey(key: UserKey, hash: string, now: number): void;
   deleteApiKey(key: UserKey): void;
@@ -244,6 +246,9 @@ export type LookupResult =
   | { ok: true; user: NintendoUser }
   | { ok: false; reason: 'invalid' | 'not_found' | 'claimed' };
 
+/** Stuck means moved, but the old status wasn't cleared. Gone means there's nothing to move. */
+export type MoveResult = 'moved' | 'stuck' | 'same' | 'taken' | 'gone';
+
 export interface Links {
   lookup(key: UserKey, code: string): Promise<LookupResult>;
   /** Confirms this user's last lookup. */
@@ -253,6 +258,8 @@ export interface Links {
   resume(key: UserKey): Promise<void>;
   /** False if their Slack status couldn't be cleared. */
   disconnect(key: UserKey): Promise<boolean>;
+  /** Moves everything to another Slack account they've just signed in to. */
+  move(from: UserKey, to: UserKey, slackToken: string): Promise<MoveResult>;
   /** Replaces our status with theirs, if they had one. Caller holds the lock. */
   endStatus(link: Link): Promise<void>;
 }
